@@ -1,34 +1,27 @@
 const API_URL = 'http://localhost:5000';
 
 const request = async (endpoint, method = 'GET', body = null, headers = {}, isFormData = false) => {
-  console.log(`API Request: ${method} ${endpoint}`, { headers, isFormData });
-  
+  const user = JSON.parse(localStorage.getItem('user'));
   const config = {
     method,
     headers: {
       ...headers,
+      ...(user?.token ? { 'Authorization': `Bearer ${user.token}` } : {}),
     },
   };
 
   if (isFormData) {
     config.body = body;
-    console.log('Sending FormData');
   } else if (body) {
     config.headers['Content-Type'] = 'application/json';
     config.body = JSON.stringify(body);
-    console.log('Sending JSON:', body);
   }
 
   try {
-    console.log('Fetch config:', { url: `${API_URL}${endpoint}`, method, headers: config.headers });
     const response = await fetch(`${API_URL}${endpoint}`, config);
-    console.log('Response status:', response.status, response.statusText);
-    console.log('Response headers:', Object.fromEntries(response.headers.entries()));
     
     if (!response.ok) {
-      console.log('Response not OK, trying to parse error...');
       const contentType = response.headers.get('content-type');
-      console.log('Error response content-type:', contentType);
       
       if (contentType && contentType.includes('application/json')) {
         const errorData = await response.json();
