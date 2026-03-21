@@ -46,8 +46,20 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // Limit file size to 5MB
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /jpeg|jpg|png|webp|gif/;
+    const mimetype = allowedTypes.test(file.mimetype);
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten archivos de imagen (jpeg, jpg, png, webp, gif)"));
+  }
+});
+const uploadMultiple = upload.array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -138,7 +150,7 @@ const isAdmin = async (req, res, next) => {
     }
   } catch (error) {
     console.error('Error in isAdmin middleware:', error);
-    res.status(500).json({ message: "Error al verificar permisos", error });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -345,7 +357,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -390,12 +402,12 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
     res.status(201).json(productoCompleto);
   } catch (error) {
     console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    res.status(500).json({ message: "Error al crear producto" });
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -439,7 +451,8 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    console.error('Error updating product:', error);
+    res.status(500).json({ message: "Error al actualizar producto" });
   }
 });
 
