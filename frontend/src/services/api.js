@@ -3,12 +3,19 @@ const API_URL = 'http://localhost:5000';
 const request = async (endpoint, method = 'GET', body = null, headers = {}, isFormData = false) => {
   console.log(`API Request: ${method} ${endpoint}`, { headers, isFormData });
   
+  const user = JSON.parse(localStorage.getItem('user'));
+  const token = user?.token;
+
   const config = {
     method,
     headers: {
       ...headers,
     },
   };
+
+  if (token) {
+    config.headers['Authorization'] = `Bearer ${token}`;
+  }
 
   if (isFormData) {
     config.body = body;
