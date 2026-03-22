@@ -1,9 +1,12 @@
 const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 const multer = require("multer");
 const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, '.env') });
+
+const JWT_SECRET = process.env.JWT_SECRET || "your-secure-secret-key";
 
 const { Sequelize, DataTypes } = require("sequelize");
 
@@ -46,8 +49,20 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const filetypes = /jpeg|jpg|png|webp|gif/;
+    const mimetype = filetypes.test(file.mimetype);
+    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp, gif)"));
+  }
+});
+const uploadMultiple = upload.array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -115,30 +130,41 @@ sequelize
    MIDDLEWARE
 =========================== */
 
-// Middleware para verificar si el usuario es administrador
-// Nota: Esta es una implementación simple. En una app real, se usarían tokens (JWT).
-const isAdmin = async (req, res, next) => {
-  const userId = req.header("X-User-ID"); // Asumimos que el ID del usuario viene en un header
-  console.log('isAdmin middleware called with userId:', userId);
-  
-  if (!userId) {
-    console.log('No user ID provided');
-    return res.status(401).json({ message: "Acceso denegado. Falta ID de usuario." });
+// Middleware para autenticar el token JWT
+const authenticateToken = (req, res, next) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (!token) {
+    return res.status(401).json({ message: "Acceso denegado. No se proporcionó un token." });
   }
-  try {
-    const usuario = await Usuario.findByPk(userId);
-    console.log('User found:', usuario ? { id: usuario.id, email: usuario.email, isAdmin: usuario.isAdmin } : 'null');
-    
-    if (usuario && usuario.isAdmin) {
-      console.log('User is admin, proceeding...');
-      next();
-    } else {
-      console.log('User is not admin or not found');
-      res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador." });
+
+  jwt.verify(token, JWT_SECRET, (err, user) => {
+    if (err) {
+      return res.status(403).json({ message: "Token inválido o expirado." });
     }
-  } catch (error) {
-    console.error('Error in isAdmin middleware:', error);
-    res.status(500).json({ message: "Error al verificar permisos", error });
+    req.user = user;
+    next();
+  });
+};
+
+// Middleware para verificar acceso al carrito (dueño o admin)
+const canAccessCart = (req, res, next) => {
+  const requestedUserId = parseInt(req.params.usuarioId);
+
+  if (req.user.isAdmin || req.user.id === requestedUserId) {
+    next();
+  } else {
+    res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este carrito." });
+  }
+};
+
+// Middleware para verificar si el usuario es administrador
+const isAdmin = async (req, res, next) => {
+  if (req.user && req.user.isAdmin) {
+    next();
+  } else {
+    res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador." });
   }
 };
 
@@ -171,14 +197,22 @@ app.post("/registro", async (req, res) => {
     // Crear un carrito para el nuevo usuario
     await Carrito.create({ UsuarioId: nuevoUsuario.id });
 
+    // Generar token JWT
+    const token = jwt.sign(
+      { id: nuevoUsuario.id, email: nuevoUsuario.email, isAdmin: nuevoUsuario.isAdmin },
+      JWT_SECRET,
+      { expiresIn: "24h" }
+    );
+
     res.status(201).json({
       id: nuevoUsuario.id,
       name: nuevoUsuario.name,
       email: nuevoUsuario.email,
       isAdmin: nuevoUsuario.isAdmin,
+      token,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    res.status(500).json({ message: "Error en el registro", error: "Error interno del servidor" });
   }
 });
 
@@ -192,14 +226,22 @@ app.post("/login", async (req, res) => {
       return res.status(401).json({ message: "Credenciales inválidas" });
     }
 
+    // Generar token JWT
+    const token = jwt.sign(
+      { id: usuario.id, email: usuario.email, isAdmin: usuario.isAdmin },
+      JWT_SECRET,
+      { expiresIn: "24h" }
+    );
+
     res.json({
       id: usuario.id,
       name: usuario.name,
       email: usuario.email,
       isAdmin: usuario.isAdmin,
+      token,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    res.status(500).json({ message: "Error en el login", error: "Error interno del servidor" });
   }
 });
 
@@ -208,17 +250,17 @@ app.post("/login", async (req, res) => {
 =========================== */
 
 // GET /usuarios → Obtener todos los usuarios
-app.get("/usuarios", isAdmin, async (req, res) => {
+app.get("/usuarios", [authenticateToken, isAdmin], async (req, res) => {
   try {
     const usuarios = await Usuario.findAll({ attributes: { exclude: ["password"] } });
     res.json(usuarios);
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener usuarios", error: error.message });
+    res.status(500).json({ message: "Error al obtener usuarios", error: "Error interno del servidor" });
   }
 });
 
 // GET /usuarios/:id → Obtener un usuario por ID
-app.get("/usuarios/:id", isAdmin, async (req, res) => {
+app.get("/usuarios/:id", [authenticateToken, isAdmin], async (req, res) => {
   try {
     const usuario = await Usuario.findByPk(req.params.id, { attributes: { exclude: ["password"] } });
     if (usuario) {
@@ -227,12 +269,12 @@ app.get("/usuarios/:id", isAdmin, async (req, res) => {
       res.status(404).json({ message: "Usuario no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener usuario", error: error.message });
+    res.status(500).json({ message: "Error al obtener usuario", error: "Error interno del servidor" });
   }
 });
 
 // POST /usuarios → Crear un nuevo usuario (admin)
-app.post("/usuarios", isAdmin, async (req, res) => {
+app.post("/usuarios", [authenticateToken, isAdmin], async (req, res) => {
   try {
     const { name, email, password, isAdmin: newIsAdmin, isActive } = req.body;
     if (!name || !email || !password) {
@@ -262,12 +304,12 @@ app.post("/usuarios", isAdmin, async (req, res) => {
       isActive: nuevoUsuario.isActive,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error al crear usuario", error: error.message });
+    res.status(500).json({ message: "Error al crear usuario", error: "Error interno del servidor" });
   }
 });
 
 // PUT /usuarios/:id → Actualizar datos del usuario
-app.put("/usuarios/:id", isAdmin, async (req, res) => {
+app.put("/usuarios/:id", [authenticateToken, isAdmin], async (req, res) => {
     try {
         const { name, email, isAdmin: newIsAdmin, isActive } = req.body;
         const usuario = await Usuario.findByPk(req.params.id);
@@ -287,12 +329,12 @@ app.put("/usuarios/:id", isAdmin, async (req, res) => {
             isActive: usuario.isActive,
         });
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar usuario", error: error.message });
+        res.status(500).json({ message: "Error al actualizar usuario", error: "Error interno del servidor" });
     }
 });
 
 // DELETE /usuarios/:id → Eliminar usuario
-app.delete("/usuarios/:id", isAdmin, async (req, res) => {
+app.delete("/usuarios/:id", [authenticateToken, isAdmin], async (req, res) => {
     try {
         const deleted = await Usuario.destroy({ where: { id: req.params.id } });
         if (deleted) {
@@ -301,7 +343,7 @@ app.delete("/usuarios/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Usuario no encontrado" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar usuario", error: error.message });
+        res.status(500).json({ message: "Error al eliminar usuario", error: "Error interno del servidor" });
     }
 });
 
@@ -321,7 +363,7 @@ app.get("/productos", async (req, res) => {
     });
     res.json(productos);
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener productos", error: error.message });
+    res.status(500).json({ message: "Error al obtener productos", error: "Error interno del servidor" });
   }
 });
 
@@ -340,12 +382,12 @@ app.get("/productos/:id", async (req, res) => {
       res.status(404).json({ message: "Producto no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener producto", error: error.message });
+    res.status(500).json({ message: "Error al obtener producto", error: "Error interno del servidor" });
   }
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [authenticateToken, isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -390,12 +432,12 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
     res.status(201).json(productoCompleto);
   } catch (error) {
     console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    res.status(500).json({ message: "Error al crear producto", error: "Error interno del servidor" });
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [authenticateToken, isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -439,12 +481,12 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    res.status(500).json({ message: "Error al actualizar producto", error: "Error interno del servidor" });
   }
 });
 
 // DELETE /productos/:id → Eliminar producto (admin)
-app.delete("/productos/:id", isAdmin, async (req, res) => {
+app.delete("/productos/:id", [authenticateToken, isAdmin], async (req, res) => {
   try {
     const deleted = await Producto.destroy({ where: { id: req.params.id } });
     if (deleted) {
@@ -453,7 +495,7 @@ app.delete("/productos/:id", isAdmin, async (req, res) => {
         res.status(404).json({ message: "Producto no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al eliminar producto", error: error.message });
+    res.status(500).json({ message: "Error al eliminar producto", error: "Error interno del servidor" });
   }
 });
 
@@ -467,7 +509,7 @@ app.get("/categorias", async (req, res) => {
         const categorias = await Categoria.findAll();
         res.json(categorias);
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener categorías", error: error.message });
+        res.status(500).json({ message: "Error al obtener categorías", error: "Error interno del servidor" });
     }
 });
 
@@ -477,22 +519,22 @@ app.get("/categorias/:id", async (req, res) => {
         const productos = await Producto.findAll({ where: { CategoriaId: req.params.id } });
         res.json(productos);
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener productos por categoría", error: error.message });
+        res.status(500).json({ message: "Error al obtener productos por categoría", error: "Error interno del servidor" });
     }
 });
 
 // POST /categorias → Crear categoría (admin)
-app.post("/categorias", isAdmin, async (req, res) => {
+app.post("/categorias", [authenticateToken, isAdmin], async (req, res) => {
     try {
         const nuevaCategoria = await Categoria.create(req.body);
         res.status(201).json(nuevaCategoria);
     } catch (error) {
-        res.status(500).json({ message: "Error al crear categoría", error: error.message });
+        res.status(500).json({ message: "Error al crear categoría", error: "Error interno del servidor" });
     }
 });
 
 // PUT /categorias/:id → Editar categoría (admin)
-app.put("/categorias/:id", isAdmin, async (req, res) => {
+app.put("/categorias/:id", [authenticateToken, isAdmin], async (req, res) => {
     try {
         const [updated] = await Categoria.update(req.body, { where: { id: req.params.id } });
         if (updated) {
@@ -502,12 +544,12 @@ app.put("/categorias/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Categoría no encontrada" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar categoría", error: error.message });
+        res.status(500).json({ message: "Error al actualizar categoría", error: "Error interno del servidor" });
     }
 });
 
 // DELETE /categorias/:id → Eliminar categoría (admin)
-app.delete("/categorias/:id", isAdmin, async (req, res) => {
+app.delete("/categorias/:id", [authenticateToken, isAdmin], async (req, res) => {
     try {
         const deleted = await Categoria.destroy({ where: { id: req.params.id } });
         if (deleted) {
@@ -516,7 +558,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Categoría no encontrada" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar categoría", error: error.message });
+        res.status(500).json({ message: "Error al eliminar categoría", error: "Error interno del servidor" });
     }
 });
 
@@ -525,7 +567,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /carrito/:usuarioId → Obtener carrito de un usuario
-app.get("/carrito/:usuarioId", async (req, res) => {
+app.get("/carrito/:usuarioId", [authenticateToken, canAccessCart], async (req, res) => {
     try {
         const carrito = await Carrito.findOne({
             where: { UsuarioId: req.params.usuarioId },
@@ -537,12 +579,12 @@ app.get("/carrito/:usuarioId", async (req, res) => {
             res.status(404).json({ message: "Carrito no encontrado" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener el carrito", error: error.message });
+        res.status(500).json({ message: "Error al obtener el carrito", error: "Error interno del servidor" });
     }
 });
 
 // POST /carrito/:usuarioId → Agregar producto al carrito
-app.post("/carrito/:usuarioId", async (req, res) => {
+app.post("/carrito/:usuarioId", [authenticateToken, canAccessCart], async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -564,12 +606,12 @@ app.post("/carrito/:usuarioId", async (req, res) => {
 
         res.status(201).json(carritoProducto);
     } catch (error) {
-        res.status(500).json({ message: "Error al agregar producto al carrito", error: error.message });
+        res.status(500).json({ message: "Error al agregar producto al carrito", error: "Error interno del servidor" });
     }
 });
 
 // PUT /carrito/:usuarioId → Actualizar cantidad de un producto
-app.put("/carrito/:usuarioId", async (req, res) => {
+app.put("/carrito/:usuarioId", [authenticateToken, canAccessCart], async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -586,12 +628,12 @@ app.put("/carrito/:usuarioId", async (req, res) => {
             res.status(404).json({ message: "Producto no encontrado en el carrito" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar el carrito", error: error.message });
+        res.status(500).json({ message: "Error al actualizar el carrito", error: "Error interno del servidor" });
     }
 });
 
 // DELETE /carrito/:usuarioId/:prodId → Eliminar un producto del carrito
-app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
+app.delete("/carrito/:usuarioId/:prodId", [authenticateToken, canAccessCart], async (req, res) => {
     try {
         const { usuarioId, prodId } = req.params;
         const carrito = await Carrito.findOne({ where: { UsuarioId: usuarioId } });
@@ -606,19 +648,19 @@ app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
             res.status(404).json({ message: "Producto no encontrado en el carrito" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar producto del carrito", error: error.message });
+        res.status(500).json({ message: "Error al eliminar producto del carrito", error: "Error interno del servidor" });
     }
 });
 
 // DELETE /carrito/:usuarioId → Vaciar carrito
-app.delete("/carrito/:usuarioId", async (req, res) => {
+app.delete("/carrito/:usuarioId", [authenticateToken, canAccessCart], async (req, res) => {
     try {
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
         if (!carrito) return res.status(404).json({ message: "Carrito no encontrado" });
         await CarritoProducto.destroy({ where: { CarritoId: carrito.id } });
         res.status(204).send();
     } catch (error) {
-        res.status(500).json({ message: "Error al vaciar el carrito", error: error.message });
+        res.status(500).json({ message: "Error al vaciar el carrito", error: "Error interno del servidor" });
     }
 });
 
