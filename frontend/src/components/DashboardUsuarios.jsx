@@ -51,7 +51,7 @@ const DashboardUsuarios = () => {
   const fetchUsuarios = useCallback(async () => {
     if (currentUser && currentUser.isAdmin) {
       try {
-        const data = await getUsuarios(currentUser.id);
+        const data = await getUsuarios();
         setUsuarios(data);
       } catch (error) {
         console.error("Error al cargar usuarios:", error);
@@ -71,10 +71,10 @@ const DashboardUsuarios = () => {
           email: userData.email, 
           isAdmin: userData.isAdmin,
           isActive: userData.isActive 
-        }, currentUser.id);
+        });
         toast.success('Usuario actualizado');
       } else {
-        await createUsuario(userData, currentUser.id);
+        await createUsuario(userData);
         toast.success('Usuario creado');
       }
       fetchUsuarios();
@@ -88,7 +88,7 @@ const DashboardUsuarios = () => {
   const handleDelete = async (id) => {
     if (window.confirm('¿Estás seguro de que quieres eliminar este usuario?')) {
       try {
-        await deleteUsuario(id, currentUser.id);
+        await deleteUsuario(id);
         fetchUsuarios();
         toast.success('Usuario eliminado');
       } catch {

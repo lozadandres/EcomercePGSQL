@@ -277,7 +277,7 @@ const DashboardProductos = () => {
   const handleDelete = async (id) => {
     if (window.confirm('¿Estás seguro de que quieres eliminar este producto?')) {
       try {
-        await deleteProducto(id, user.id);
+        await deleteProducto(id);
         fetchProductos();
         toast.success('Producto eliminado');
       } catch {
@@ -315,11 +315,11 @@ const DashboardProductos = () => {
     try {
       if (editingProduct) {
         console.log('Updating product with ID:', editingProduct.id);
-        await updateProducto(editingProduct.id, formData, user.id);
+        await updateProducto(editingProduct.id, formData);
         toast.success('Producto actualizado');
       } else {
         console.log('Creating new product');
-        await createProducto(formData, user.id);
+        await createProducto(formData);
         toast.success('Producto creado');
       }
       fetchProductos();
