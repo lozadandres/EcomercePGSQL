@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { getCategorias, createCategoria, updateCategoria, deleteCategoria } from '../services/api';
-import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-toastify';
 
 const CategoryForm = ({ category, onSave, onCancel }) => {
@@ -39,7 +38,6 @@ const DashboardCategorias = () => {
   const [categorias, setCategorias] = useState([]);
   const [editingCategory, setEditingCategory] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
-  const { user } = useAuth();
 
   const fetchCategorias = async () => {
     const data = await getCategorias();
@@ -53,10 +51,10 @@ const DashboardCategorias = () => {
   const handleSave = async (categoryData) => {
     try {
       if (editingCategory) {
-        await updateCategoria(editingCategory.id, { name: categoryData.name }, user.id);
+        await updateCategoria(editingCategory.id, { name: categoryData.name });
         toast.success('Categoría actualizada');
       } else {
-        await createCategoria({ name: categoryData.name }, user.id);
+        await createCategoria({ name: categoryData.name });
         toast.success('Categoría creada');
       }
       fetchCategorias();
@@ -70,7 +68,7 @@ const DashboardCategorias = () => {
   const handleDelete = async (id) => {
     if (window.confirm('¿Estás seguro de que quieres eliminar esta categoría?')) {
       try {
-        await deleteCategoria(id, user.id);
+        await deleteCategoria(id);
         fetchCategorias();
         toast.success('Categoría eliminada');
       } catch {
