@@ -46,8 +46,33 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /jpeg|jpg|png|webp|gif/;
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+    const mimetype = allowedTypes.test(file.mimetype);
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp, gif)"));
+  }
+});
+
+const uploadMultiple = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit per file
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /jpeg|jpg|png|webp|gif/;
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+    const mimetype = allowedTypes.test(file.mimetype);
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp, gif)"));
+  }
+}).array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -140,6 +165,17 @@ const isAdmin = async (req, res, next) => {
     console.error('Error in isAdmin middleware:', error);
     res.status(500).json({ message: "Error al verificar permisos", error });
   }
+};
+
+// Middleware para verificar si el usuario puede acceder al carrito (IDOR prevention)
+const canAccessCart = (req, res, next) => {
+  const userId = req.header("X-User-ID");
+  const { usuarioId } = req.params;
+
+  if (!userId || userId !== usuarioId) {
+    return res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este carrito." });
+  }
+  next();
 };
 
 /* ===========================
@@ -345,7 +381,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -395,7 +431,7 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -525,7 +561,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /carrito/:usuarioId → Obtener carrito de un usuario
-app.get("/carrito/:usuarioId", async (req, res) => {
+app.get("/carrito/:usuarioId", canAccessCart, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({
             where: { UsuarioId: req.params.usuarioId },
@@ -542,7 +578,7 @@ app.get("/carrito/:usuarioId", async (req, res) => {
 });
 
 // POST /carrito/:usuarioId → Agregar producto al carrito
-app.post("/carrito/:usuarioId", async (req, res) => {
+app.post("/carrito/:usuarioId", canAccessCart, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -569,7 +605,7 @@ app.post("/carrito/:usuarioId", async (req, res) => {
 });
 
 // PUT /carrito/:usuarioId → Actualizar cantidad de un producto
-app.put("/carrito/:usuarioId", async (req, res) => {
+app.put("/carrito/:usuarioId", canAccessCart, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -591,7 +627,7 @@ app.put("/carrito/:usuarioId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId/:prodId → Eliminar un producto del carrito
-app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
+app.delete("/carrito/:usuarioId/:prodId", canAccessCart, async (req, res) => {
     try {
         const { usuarioId, prodId } = req.params;
         const carrito = await Carrito.findOne({ where: { UsuarioId: usuarioId } });
@@ -611,7 +647,7 @@ app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId → Vaciar carrito
-app.delete("/carrito/:usuarioId", async (req, res) => {
+app.delete("/carrito/:usuarioId", canAccessCart, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
         if (!carrito) return res.status(404).json({ message: "Carrito no encontrado" });
