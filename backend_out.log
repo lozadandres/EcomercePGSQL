@@ -1,0 +1,48 @@
+[dotenv@17.2.1] injecting env (0) from backend/.env -- tip: 🔐 prevent committing .env to code: https://dotenvx.com/precommit
+Servidor funcionando en el puerto 5000
+Error al conectar a PostgreSQL: ConnectionRefusedError [SequelizeConnectionRefusedError]
+    at Client._connectionCallback (/app/backend/node_modules/sequelize/lib/dialects/postgres/connection-manager.js:133:24)
+    at Client._handleErrorWhileConnecting (/app/backend/node_modules/pg/lib/client.js:336:19)
+    at Client._handleErrorEvent (/app/backend/node_modules/pg/lib/client.js:346:19)
+    at Connection.emit (node:events:519:28)
+    at Socket.reportStreamError (/app/backend/node_modules/pg/lib/connection.js:57:12)
+    at Socket.emit (node:events:519:28)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21) {
+  parent: AggregateError [ECONNREFUSED]:
+      at internalConnectMultiple (node:net:1134:18)
+      at afterConnectMultiple (node:net:1715:7) {
+    code: 'ECONNREFUSED',
+    [errors]: [ [Error], [Error] ]
+  },
+  original: AggregateError [ECONNREFUSED]:
+      at internalConnectMultiple (node:net:1134:18)
+      at afterConnectMultiple (node:net:1715:7) {
+    code: 'ECONNREFUSED',
+    [errors]: [ [Error], [Error] ]
+  }
+}
+Error al sincronizar modelos: ConnectionRefusedError [SequelizeConnectionRefusedError]
+    at Client._connectionCallback (/app/backend/node_modules/sequelize/lib/dialects/postgres/connection-manager.js:133:24)
+    at Client._handleErrorWhileConnecting (/app/backend/node_modules/pg/lib/client.js:336:19)
+    at Client._handleErrorEvent (/app/backend/node_modules/pg/lib/client.js:346:19)
+    at Connection.emit (node:events:519:28)
+    at Socket.reportStreamError (/app/backend/node_modules/pg/lib/connection.js:57:12)
+    at Socket.emit (node:events:519:28)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21) {
+  parent: AggregateError [ECONNREFUSED]:
+      at internalConnectMultiple (node:net:1134:18)
+      at afterConnectMultiple (node:net:1715:7) {
+    code: 'ECONNREFUSED',
+    [errors]: [ [Error], [Error] ]
+  },
+  original: AggregateError [ECONNREFUSED]:
+      at internalConnectMultiple (node:net:1134:18)
+      at afterConnectMultiple (node:net:1715:7) {
+    code: 'ECONNREFUSED',
+    [errors]: [ [Error], [Error] ]
+  }
+}
