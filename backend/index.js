@@ -138,7 +138,22 @@ const isAdmin = async (req, res, next) => {
     }
   } catch (error) {
     console.error('Error in isAdmin middleware:', error);
-    res.status(500).json({ message: "Error al verificar permisos", error });
+    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+  }
+};
+
+// Middleware to prevent IDOR on cart routes
+const isOwnerOrAdmin = async (req, res, next) => {
+  const userId = req.header("X-User-ID");
+  const resourceId = req.params.usuarioId;
+  if (!userId) return res.status(401).json({ message: "Falta ID de usuario." });
+  try {
+    const usuario = await Usuario.findByPk(userId);
+    if (!usuario) return res.status(404).json({ message: "Usuario no encontrado" });
+    if (usuario.isAdmin || String(userId) === String(resourceId)) return next();
+    res.status(403).json({ message: "Acceso denegado." });
+  } catch (error) {
+    res.status(500).json({ message: "Error", error: error.message });
   }
 };
 
@@ -525,7 +540,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /carrito/:usuarioId → Obtener carrito de un usuario
-app.get("/carrito/:usuarioId", async (req, res) => {
+app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({
             where: { UsuarioId: req.params.usuarioId },
@@ -542,7 +557,7 @@ app.get("/carrito/:usuarioId", async (req, res) => {
 });
 
 // POST /carrito/:usuarioId → Agregar producto al carrito
-app.post("/carrito/:usuarioId", async (req, res) => {
+app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -569,7 +584,7 @@ app.post("/carrito/:usuarioId", async (req, res) => {
 });
 
 // PUT /carrito/:usuarioId → Actualizar cantidad de un producto
-app.put("/carrito/:usuarioId", async (req, res) => {
+app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -591,7 +606,7 @@ app.put("/carrito/:usuarioId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId/:prodId → Eliminar un producto del carrito
-app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
+app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { usuarioId, prodId } = req.params;
         const carrito = await Carrito.findOne({ where: { UsuarioId: usuarioId } });
@@ -611,7 +626,7 @@ app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId → Vaciar carrito
-app.delete("/carrito/:usuarioId", async (req, res) => {
+app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
         if (!carrito) return res.status(404).json({ message: "Carrito no encontrado" });
