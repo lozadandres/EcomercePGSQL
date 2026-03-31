@@ -78,11 +78,11 @@ export const updateCategoria = (id, data, userId) => request(`/categorias/${id}`
 export const deleteCategoria = (id, userId) => request(`/categorias/${id}`, 'DELETE', null, { 'X-User-ID': userId });
 
 // Cart
-export const getCarrito = (usuarioId) => request(`/carrito/${usuarioId}`);
-export const addToCarrito = (usuarioId, productoId, quantity) => request(`/carrito/${usuarioId}`, 'POST', { productoId, quantity });
-export const updateCarrito = (usuarioId, productoId, quantity) => request(`/carrito/${usuarioId}`, 'PUT', { productoId, quantity });
-export const removeFromCarrito = (usuarioId, productoId) => request(`/carrito/${usuarioId}/${productoId}`, 'DELETE');
-export const clearCarrito = (usuarioId) => request(`/carrito/${usuarioId}`, 'DELETE');
+export const getCarrito = (usuarioId) => request(`/carrito/${usuarioId}`, 'GET', null, { 'X-User-ID': usuarioId });
+export const addToCarrito = (usuarioId, productoId, quantity) => request(`/carrito/${usuarioId}`, 'POST', { productoId, quantity }, { 'X-User-ID': usuarioId });
+export const updateCarrito = (usuarioId, productoId, quantity) => request(`/carrito/${usuarioId}`, 'PUT', { productoId, quantity }, { 'X-User-ID': usuarioId });
+export const removeFromCarrito = (usuarioId, productoId) => request(`/carrito/${usuarioId}/${productoId}`, 'DELETE', null, { 'X-User-ID': usuarioId });
+export const clearCarrito = (usuarioId) => request(`/carrito/${usuarioId}`, 'DELETE', null, { 'X-User-ID': usuarioId });
 
 // Users (Admin)
 export const getUsuarios = (userId) => request('/usuarios', 'GET', null, { 'X-User-ID': userId });
