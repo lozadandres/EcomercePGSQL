@@ -7,13 +7,16 @@ require("dotenv").config({ path: path.resolve(__dirname, '.env') });
 
 const { Sequelize, DataTypes } = require("sequelize");
 
-// Conexión a PostgreSQL
-const sequelize = new Sequelize(process.env.DB_NAME, process.env.DB_USER, process.env.DB_PASSWORD, {
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT,
-  dialect: "postgres",
-  logging: false,
-});
+// Configuración de la base de datos (SQLite en memoria para pruebas)
+const isTest = process.env.NODE_ENV === 'test';
+const sequelize = isTest
+  ? new Sequelize("sqlite::memory:", { logging: false })
+  : new Sequelize(process.env.DB_NAME, process.env.DB_USER, process.env.DB_PASSWORD, {
+      host: process.env.DB_HOST,
+      port: process.env.DB_PORT,
+      dialect: "postgres",
+      logging: false,
+    });
 
 // Verificar conexión
 sequelize
@@ -127,18 +130,45 @@ const isAdmin = async (req, res, next) => {
   }
   try {
     const usuario = await Usuario.findByPk(userId);
-    console.log('User found:', usuario ? { id: usuario.id, email: usuario.email, isAdmin: usuario.isAdmin } : 'null');
+    console.log('User found:', usuario ? { id: usuario.id, email: usuario.email, isAdmin: usuario.isAdmin, isActive: usuario.isActive } : 'null');
     
-    if (usuario && usuario.isAdmin) {
-      console.log('User is admin, proceeding...');
+    if (usuario && usuario.isActive && usuario.isAdmin) {
+      console.log('User is active and admin, proceeding...');
       next();
     } else {
-      console.log('User is not admin or not found');
-      res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador." });
+      console.log('User is not admin, not active, or not found');
+      res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
     console.error('Error in isAdmin middleware:', error);
-    res.status(500).json({ message: "Error al verificar permisos", error });
+    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+  }
+};
+
+// Middleware para verificar si el usuario es el dueño del recurso o administrador
+const isOwnerOrAdmin = async (req, res, next) => {
+  const userId = req.header("X-User-ID");
+  const { usuarioId } = req.params;
+
+  if (!userId) {
+    return res.status(401).json({ message: "Acceso denegado. Falta ID de usuario." });
+  }
+
+  try {
+    const usuario = await Usuario.findByPk(userId);
+
+    if (!usuario || !usuario.isActive) {
+      return res.status(403).json({ message: "Acceso denegado. Usuario no encontrado o inactivo." });
+    }
+
+    // Es administrador o es el mismo usuario (comparación simple de IDs)
+    if (usuario.isAdmin || String(usuario.id) === String(usuarioId)) {
+      next();
+    } else {
+      res.status(403).json({ message: "Acceso denegado. No tienes permisos para acceder a este recurso." });
+    }
+  } catch (error) {
+    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
   }
 };
 
@@ -525,7 +555,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /carrito/:usuarioId → Obtener carrito de un usuario
-app.get("/carrito/:usuarioId", async (req, res) => {
+app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({
             where: { UsuarioId: req.params.usuarioId },
@@ -542,7 +572,7 @@ app.get("/carrito/:usuarioId", async (req, res) => {
 });
 
 // POST /carrito/:usuarioId → Agregar producto al carrito
-app.post("/carrito/:usuarioId", async (req, res) => {
+app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -569,7 +599,7 @@ app.post("/carrito/:usuarioId", async (req, res) => {
 });
 
 // PUT /carrito/:usuarioId → Actualizar cantidad de un producto
-app.put("/carrito/:usuarioId", async (req, res) => {
+app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -591,7 +621,7 @@ app.put("/carrito/:usuarioId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId/:prodId → Eliminar un producto del carrito
-app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
+app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { usuarioId, prodId } = req.params;
         const carrito = await Carrito.findOne({ where: { UsuarioId: usuarioId } });
@@ -611,7 +641,7 @@ app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId → Vaciar carrito
-app.delete("/carrito/:usuarioId", async (req, res) => {
+app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
         if (!carrito) return res.status(404).json({ message: "Carrito no encontrado" });
@@ -625,6 +655,10 @@ app.delete("/carrito/:usuarioId", async (req, res) => {
 
 // Puerto
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Servidor funcionando en el puerto ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Servidor funcionando en el puerto ${PORT}`);
+  });
+}
+
+module.exports = { app, Usuario, Carrito, sequelize };
