@@ -1,0 +1,4 @@
+## 2026-04-05 - IDOR in Cart Routes and Middleware Ordering Risks
+**Vulnerability:** Insecure Direct Object Reference (IDOR) on shopping cart routes (`/carrito/:usuarioId`) and insecure middleware ordering for file uploads.
+**Learning:** The application lacked an ownership check for the cart, allowing any user with a valid `X-User-ID` to access or modify any other user's cart by changing the URL parameter. Additionally, resource-intensive middleware (`multer`) was executed before authentication (`isAdmin`), creating a potential DoS vector and allowing unauthorized file uploads.
+**Prevention:** Implement an `isOwnerOrAdmin` middleware that compares the requester's ID with the resource's owner ID or admin status. Always ensure authentication and authorization checks are the first middleware in any route, especially before file processing or data modification.
