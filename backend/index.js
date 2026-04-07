@@ -7,7 +7,7 @@ require("dotenv").config({ path: path.resolve(__dirname, '.env') });
 
 const { Sequelize, DataTypes } = require("sequelize");
 
-// Conexión a PostgreSQL
+// Conexión a la base de datos
 const sequelize = new Sequelize(process.env.DB_NAME, process.env.DB_USER, process.env.DB_PASSWORD, {
   host: process.env.DB_HOST,
   port: process.env.DB_PORT,
@@ -138,7 +138,34 @@ const isAdmin = async (req, res, next) => {
     }
   } catch (error) {
     console.error('Error in isAdmin middleware:', error);
-    res.status(500).json({ message: "Error al verificar permisos", error });
+    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+  }
+};
+
+// Middleware para verificar si el usuario es el dueño del recurso o administrador
+const isOwnerOrAdmin = async (req, res, next) => {
+  const userIdHeader = req.header("X-User-ID");
+  const { usuarioId } = req.params;
+
+  if (!userIdHeader) {
+    return res.status(401).json({ message: "Acceso denegado. Falta ID de usuario." });
+  }
+
+  try {
+    const usuario = await Usuario.findByPk(userIdHeader);
+    if (!usuario) {
+      return res.status(403).json({ message: "Acceso denegado. Usuario no encontrado." });
+    }
+
+    // Permitir si es admin O si es el dueño (el ID del header coincide con el ID del parámetro)
+    if (usuario.isAdmin || userIdHeader === usuarioId) {
+      next();
+    } else {
+      res.status(403).json({ message: "Acceso denegado. No tienes permisos para acceder a este recurso." });
+    }
+  } catch (error) {
+    console.error('Error in isOwnerOrAdmin middleware:', error);
+    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
   }
 };
 
@@ -525,7 +552,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /carrito/:usuarioId → Obtener carrito de un usuario
-app.get("/carrito/:usuarioId", async (req, res) => {
+app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({
             where: { UsuarioId: req.params.usuarioId },
@@ -542,7 +569,7 @@ app.get("/carrito/:usuarioId", async (req, res) => {
 });
 
 // POST /carrito/:usuarioId → Agregar producto al carrito
-app.post("/carrito/:usuarioId", async (req, res) => {
+app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -569,7 +596,7 @@ app.post("/carrito/:usuarioId", async (req, res) => {
 });
 
 // PUT /carrito/:usuarioId → Actualizar cantidad de un producto
-app.put("/carrito/:usuarioId", async (req, res) => {
+app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -591,7 +618,7 @@ app.put("/carrito/:usuarioId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId/:prodId → Eliminar un producto del carrito
-app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
+app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res) => {
     try {
         const { usuarioId, prodId } = req.params;
         const carrito = await Carrito.findOne({ where: { UsuarioId: usuarioId } });
@@ -611,7 +638,7 @@ app.delete("/carrito/:usuarioId/:prodId", async (req, res) => {
 });
 
 // DELETE /carrito/:usuarioId → Vaciar carrito
-app.delete("/carrito/:usuarioId", async (req, res) => {
+app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     try {
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
         if (!carrito) return res.status(404).json({ message: "Carrito no encontrado" });
@@ -625,6 +652,10 @@ app.delete("/carrito/:usuarioId", async (req, res) => {
 
 // Puerto
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Servidor funcionando en el puerto ${PORT}`);
-});
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`Servidor funcionando en el puerto ${PORT}`);
+  });
+}
+
+module.exports = { app, Usuario, Carrito, sequelize };
