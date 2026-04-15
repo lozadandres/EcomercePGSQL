@@ -53,8 +53,21 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: (req, file, cb) => {
+    const filetypes = /jpeg|jpg|png|webp/;
+    const mimetype = filetypes.test(file.mimetype);
+    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Error: El archivo debe ser una imagen (jpeg, jpg, png o webp)"));
+  }
+});
+const uploadMultiple = upload.array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -221,6 +234,10 @@ app.post("/login", async (req, res) => {
       return res.status(401).json({ message: "Credenciales inválidas" });
     }
 
+    if (!usuario.isActive) {
+      return res.status(403).json({ message: "Cuenta inactiva. Contacte al administrador." });
+    }
+
     res.json({
       id: usuario.id,
       name: usuario.name,
@@ -374,7 +391,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -424,7 +441,7 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -651,6 +668,21 @@ app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     }
 });
 
+
+// Middleware de manejo de errores
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: "El archivo es demasiado grande. El límite es 5MB." });
+    }
+    return res.status(400).json({ message: `Error de carga: ${err.message}` });
+  } else if (err.message.includes("Error: El archivo debe ser una imagen")) {
+    return res.status(400).json({ message: err.message });
+  }
+
+  console.error(err.stack);
+  res.status(500).json({ message: "Algo salió mal!", error: process.env.NODE_ENV === 'development' ? err.message : undefined });
+});
 
 // Puerto
 const PORT = process.env.PORT || 5000;
