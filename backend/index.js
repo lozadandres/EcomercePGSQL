@@ -54,7 +54,22 @@ const storage = multer.diskStorage({
 })
 
 const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const uploadMultiple = multer({
+  storage: storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024 // 5MB limit
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /jpeg|jpg|png|webp/;
+    const mimetype = allowedTypes.test(file.mimetype);
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp)"));
+  }
+}).array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -374,7 +389,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -424,7 +439,7 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -651,6 +666,16 @@ app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     }
 });
 
+// Manejo de errores de Multer y errores generales
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ message: "Error en la subida de archivos", error: err.message });
+  } else if (err.message === "Solo se permiten imágenes (jpeg, jpg, png, webp)") {
+    return res.status(400).json({ message: err.message });
+  }
+
+  res.status(500).json({ message: "Error interno del servidor" });
+});
 
 // Puerto
 const PORT = process.env.PORT || 5000;
