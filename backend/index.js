@@ -30,15 +30,6 @@ if (process.env.NODE_ENV !== 'test') {
 
 const app = express();
 
-// Middleware de logging para todas las peticiones
-app.use((req, res, next) => {
-  console.log(`\n=== ${new Date().toISOString()} ===`);
-  console.log(`${req.method} ${req.url}`);
-  console.log('Headers:', req.headers);
-  console.log('Content-Type:', req.get('Content-Type'));
-  next();
-});
-
 app.use(express.json());
 app.use(cors());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -217,8 +208,9 @@ app.post("/login", async (req, res) => {
     const { email, password } = req.body;
     const usuario = await Usuario.findOne({ where: { email } });
 
-    if (!usuario || !(await bcrypt.compare(password, usuario.password))) {
-      return res.status(401).json({ message: "Credenciales inválidas" });
+    if (!usuario || !(await bcrypt.compare(password, usuario.password)) || !usuario.isActive) {
+      // Si el usuario no existe, la contraseña es incorrecta o la cuenta está desactivada
+      return res.status(401).json({ message: "Credenciales inválidas o cuenta inactiva" });
     }
 
     res.json({
@@ -375,11 +367,6 @@ app.get("/productos/:id", async (req, res) => {
 
 // POST /productos → Crear nuevo producto (admin)
 app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
-  console.log('POST /productos called');
-  console.log('Request body:', req.body);
-  console.log('Request files:', req.files);
-  console.log('User ID from header:', req.header("X-User-ID"));
-  
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     
@@ -415,7 +402,6 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
       ]
     });
     
-    console.log('Product created successfully:', productoCompleto.toJSON());
     res.status(201).json(productoCompleto);
   } catch (error) {
     console.error('Error creating product:', error);
