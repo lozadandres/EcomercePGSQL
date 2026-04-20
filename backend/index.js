@@ -30,15 +30,6 @@ if (process.env.NODE_ENV !== 'test') {
 
 const app = express();
 
-// Middleware de logging para todas las peticiones
-app.use((req, res, next) => {
-  console.log(`\n=== ${new Date().toISOString()} ===`);
-  console.log(`${req.method} ${req.url}`);
-  console.log('Headers:', req.headers);
-  console.log('Content-Type:', req.get('Content-Type'));
-  next();
-});
-
 app.use(express.json());
 app.use(cors());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -53,8 +44,20 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const filetypes = /jpeg|jpg|png|webp/;
+    const mimetype = filetypes.test(file.mimetype);
+    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp)"));
+  }
+});
+const uploadMultiple = upload.array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -140,7 +143,7 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -167,7 +170,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este recurso." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -207,7 +210,7 @@ app.post("/registro", async (req, res) => {
       isAdmin: nuevoUsuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    res.status(500).json({ message: "Error en el registro" });
   }
 });
 
@@ -228,7 +231,7 @@ app.post("/login", async (req, res) => {
       isAdmin: usuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    res.status(500).json({ message: "Error en el login" });
   }
 });
 
@@ -242,7 +245,7 @@ app.get("/usuarios", isAdmin, async (req, res) => {
     const usuarios = await Usuario.findAll({ attributes: { exclude: ["password"] } });
     res.json(usuarios);
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener usuarios", error: error.message });
+    res.status(500).json({ message: "Error al obtener usuarios" });
   }
 });
 
@@ -256,7 +259,7 @@ app.get("/usuarios/:id", isAdmin, async (req, res) => {
       res.status(404).json({ message: "Usuario no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener usuario", error: error.message });
+    res.status(500).json({ message: "Error al obtener usuario" });
   }
 });
 
@@ -291,7 +294,7 @@ app.post("/usuarios", isAdmin, async (req, res) => {
       isActive: nuevoUsuario.isActive,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error al crear usuario", error: error.message });
+    res.status(500).json({ message: "Error al crear usuario" });
   }
 });
 
@@ -316,7 +319,7 @@ app.put("/usuarios/:id", isAdmin, async (req, res) => {
             isActive: usuario.isActive,
         });
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar usuario", error: error.message });
+        res.status(500).json({ message: "Error al actualizar usuario" });
     }
 });
 
@@ -330,7 +333,7 @@ app.delete("/usuarios/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Usuario no encontrado" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar usuario", error: error.message });
+        res.status(500).json({ message: "Error al eliminar usuario" });
     }
 });
 
@@ -350,7 +353,7 @@ app.get("/productos", async (req, res) => {
     });
     res.json(productos);
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener productos", error: error.message });
+    res.status(500).json({ message: "Error al obtener productos" });
   }
 });
 
@@ -369,17 +372,12 @@ app.get("/productos/:id", async (req, res) => {
       res.status(404).json({ message: "Producto no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener producto", error: error.message });
+    res.status(500).json({ message: "Error al obtener producto" });
   }
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
-  console.log('POST /productos called');
-  console.log('Request body:', req.body);
-  console.log('Request files:', req.files);
-  console.log('User ID from header:', req.header("X-User-ID"));
-  
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     
@@ -415,16 +413,14 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
       ]
     });
     
-    console.log('Product created successfully:', productoCompleto.toJSON());
     res.status(201).json(productoCompleto);
   } catch (error) {
-    console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    res.status(500).json({ message: "Error al crear producto" });
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -468,7 +464,7 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    res.status(500).json({ message: "Error al actualizar producto" });
   }
 });
 
@@ -482,7 +478,7 @@ app.delete("/productos/:id", isAdmin, async (req, res) => {
         res.status(404).json({ message: "Producto no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al eliminar producto", error: error.message });
+    res.status(500).json({ message: "Error al eliminar producto" });
   }
 });
 
@@ -496,7 +492,7 @@ app.get("/categorias", async (req, res) => {
         const categorias = await Categoria.findAll();
         res.json(categorias);
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener categorías", error: error.message });
+        res.status(500).json({ message: "Error al obtener categorías" });
     }
 });
 
@@ -506,7 +502,7 @@ app.get("/categorias/:id", async (req, res) => {
         const productos = await Producto.findAll({ where: { CategoriaId: req.params.id } });
         res.json(productos);
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener productos por categoría", error: error.message });
+        res.status(500).json({ message: "Error al obtener productos por categoría" });
     }
 });
 
@@ -516,7 +512,7 @@ app.post("/categorias", isAdmin, async (req, res) => {
         const nuevaCategoria = await Categoria.create(req.body);
         res.status(201).json(nuevaCategoria);
     } catch (error) {
-        res.status(500).json({ message: "Error al crear categoría", error: error.message });
+        res.status(500).json({ message: "Error al crear categoría" });
     }
 });
 
@@ -531,7 +527,7 @@ app.put("/categorias/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Categoría no encontrada" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar categoría", error: error.message });
+        res.status(500).json({ message: "Error al actualizar categoría" });
     }
 });
 
@@ -545,7 +541,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Categoría no encontrada" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar categoría", error: error.message });
+        res.status(500).json({ message: "Error al eliminar categoría" });
     }
 });
 
@@ -566,7 +562,7 @@ app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
             res.status(404).json({ message: "Carrito no encontrado" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener el carrito", error: error.message });
+        res.status(500).json({ message: "Error al obtener el carrito" });
     }
 });
 
@@ -593,7 +589,7 @@ app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
 
         res.status(201).json(carritoProducto);
     } catch (error) {
-        res.status(500).json({ message: "Error al agregar producto al carrito", error: error.message });
+        res.status(500).json({ message: "Error al agregar producto al carrito" });
     }
 });
 
@@ -615,7 +611,7 @@ app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
             res.status(404).json({ message: "Producto no encontrado en el carrito" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar el carrito", error: error.message });
+        res.status(500).json({ message: "Error al actualizar el carrito" });
     }
 });
 
@@ -635,7 +631,7 @@ app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res) => {
             res.status(404).json({ message: "Producto no encontrado en el carrito" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar producto del carrito", error: error.message });
+        res.status(500).json({ message: "Error al eliminar producto del carrito" });
     }
 });
 
@@ -647,10 +643,25 @@ app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
         await CarritoProducto.destroy({ where: { CarritoId: carrito.id } });
         res.status(204).send();
     } catch (error) {
-        res.status(500).json({ message: "Error al vaciar el carrito", error: error.message });
+        res.status(500).json({ message: "Error al vaciar el carrito" });
     }
 });
 
+// Error handler for Multer and general errors
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: "El archivo es demasiado grande. Máximo 5MB." });
+    }
+    return res.status(400).json({ message: `Error de subida: ${err.message}` });
+  }
+  if (err.message === "Solo se permiten imágenes (jpeg, jpg, png, webp)") {
+    return res.status(400).json({ message: err.message });
+  }
+
+  console.error(err.stack);
+  res.status(500).json({ message: "Error interno del servidor" });
+});
 
 // Puerto
 const PORT = process.env.PORT || 5000;
