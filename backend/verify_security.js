@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const bcrypt = require('bcryptjs');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -10,11 +11,13 @@ test('Security Verification', async (t) => {
   process.env.NODE_ENV = 'test';
   await sequelize.sync({ force: true });
 
+  const hashedPassword = await bcrypt.hash('password', 10);
+
   // Create users
-  user1 = await Usuario.create({ name: 'User 1', email: 'user1@example.com', password: 'password', isAdmin: false, isActive: true });
-  user2 = await Usuario.create({ name: 'User 2', email: 'user2@example.com', password: 'password', isAdmin: false, isActive: true });
-  admin = await Usuario.create({ name: 'Admin', email: 'admin@example.com', password: 'password', isAdmin: true, isActive: true });
-  inactiveUser = await Usuario.create({ name: 'Inactive', email: 'inactive@example.com', password: 'password', isAdmin: false, isActive: false });
+  user1 = await Usuario.create({ name: 'User 1', email: 'user1@example.com', password: hashedPassword, isAdmin: false, isActive: true });
+  user2 = await Usuario.create({ name: 'User 2', email: 'user2@example.com', password: hashedPassword, isAdmin: false, isActive: true });
+  admin = await Usuario.create({ name: 'Admin', email: 'admin@example.com', password: hashedPassword, isAdmin: true, isActive: true });
+  inactiveUser = await Usuario.create({ name: 'Inactive', email: 'inactive@example.com', password: hashedPassword, isAdmin: false, isActive: false });
 
   // Create carts
   await Carrito.create({ UsuarioId: user1.id });
@@ -95,6 +98,33 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Login Security', async (st) => {
+    await st.test('Inactive user should not be able to login', async () => {
+      // inactiveUser was created in Setup with isActive: false
+      const response = await request(app)
+        .post('/login')
+        .send({
+          email: 'inactive@example.com',
+          password: 'password'
+        });
+
+      assert.strictEqual(response.status, 401);
+      assert.strictEqual(response.body.message, 'Credenciales inválidas');
+    });
+
+    await st.test('Active user should be able to login', async () => {
+      const response = await request(app)
+        .post('/login')
+        .send({
+          email: 'user1@example.com',
+          password: 'password'
+        });
+
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(response.body.email, 'user1@example.com');
     });
   });
 
