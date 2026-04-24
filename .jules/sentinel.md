@@ -2,3 +2,8 @@
 **Vulnerability:** Insecure Direct Object Reference (IDOR) allowed any user to view, update, or clear another user's shopping cart by guessing their numeric ID in the URL.
 **Learning:** The application lacked ownership verification in the `/carrito/:usuarioId` routes, relying solely on the client-side `X-User-ID` header without server-side validation against the route parameters. Additionally, deactivated accounts remained functional for resource access.
 **Prevention:** Always implement an authorization middleware (like `isOwnerOrAdmin`) for user-specific resources to verify that the requester is either the resource owner or an administrator. Ensure all authorization checks also verify the user's active status.
+
+## 2026-04-24 - [Unauthorized File Upload & Information Leakage]
+**Vulnerability:** Unauthorized users could upload files to the server's disk by sending a POST/PUT request to product endpoints, as file processing occurred before authorization. Additionally, internal server errors leaked detailed stack traces and error messages.
+**Learning:** Middleware order is critical for security; resource-intensive operations (like file uploads) must always follow authorization checks. Verbose error messages in production facilitate reconnaissance for attackers.
+**Prevention:** Always place authorization middlewares before body-parsers or file-upload middlewares. Implement a global error handler to sanitize outgoing error responses and remove sensitive logging in production.
