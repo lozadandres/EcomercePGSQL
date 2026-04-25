@@ -63,6 +63,42 @@ test('Security Verification', async (t) => {
 
       assert.strictEqual(response.status, 401);
     });
+
+    await st.test('Unauthorized user cannot upload files (Resource Exhaustion)', async () => {
+      const fs = require('fs');
+      const path = require('path');
+      const testFile = path.join(__dirname, 'test_image_verify.png');
+      fs.writeFileSync(testFile, 'fake image content');
+
+      const uploadDir = path.join(__dirname, 'uploads');
+      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir);
+      const initialFiles = fs.readdirSync(uploadDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', testFile);
+
+      assert.strictEqual(response.status, 403);
+
+      const finalFiles = fs.readdirSync(uploadDir);
+      const newFiles = finalFiles.filter(f => !initialFiles.includes(f));
+      assert.strictEqual(newFiles.length, 0, 'File should not be saved for unauthorized requests');
+
+      fs.unlinkSync(testFile);
+    });
+  });
+
+  await t.test('Login Security', async (st) => {
+    await st.test('Inactive user should not be able to login', async () => {
+      // Inactive user from setup
+      const response = await request(app)
+        .post('/login')
+        .send({ email: 'inactive@example.com', password: 'password' });
+
+      assert.strictEqual(response.status, 401);
+      assert.strictEqual(response.body.message, 'Credenciales inválidas');
+    });
   });
 
   await t.test('isAdmin Middleware', async (st) => {
