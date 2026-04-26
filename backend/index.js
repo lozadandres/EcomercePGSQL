@@ -217,7 +217,7 @@ app.post("/login", async (req, res) => {
     const { email, password } = req.body;
     const usuario = await Usuario.findOne({ where: { email } });
 
-    if (!usuario || !(await bcrypt.compare(password, usuario.password))) {
+    if (!usuario || !(await bcrypt.compare(password, usuario.password)) || !usuario.isActive) {
       return res.status(401).json({ message: "Credenciales inválidas" });
     }
 
