@@ -34,7 +34,12 @@ const app = express();
 app.use((req, res, next) => {
   console.log(`\n=== ${new Date().toISOString()} ===`);
   console.log(`${req.method} ${req.url}`);
-  console.log('Headers:', req.headers);
+
+  // Redact sensitive headers for security
+  const safeHeaders = { ...req.headers };
+  if (safeHeaders['x-user-id']) safeHeaders['x-user-id'] = '[REDACTED]';
+
+  console.log('Headers:', safeHeaders);
   console.log('Content-Type:', req.get('Content-Type'));
   next();
 });
@@ -53,8 +58,21 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const uploadOptions = {
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Solo se permiten imágenes (JPEG, PNG, WebP)'), false);
+    }
+  }
+};
+
+const upload = multer(uploadOptions);
+const uploadMultiple = multer(uploadOptions).array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -374,12 +392,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
-  console.log('POST /productos called');
-  console.log('Request body:', req.body);
-  console.log('Request files:', req.files);
-  console.log('User ID from header:', req.header("X-User-ID"));
-  
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     
@@ -424,7 +437,7 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
