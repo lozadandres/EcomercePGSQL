@@ -98,6 +98,41 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Multer Security and Middleware Order', async (st) => {
+    await st.test('Unauthorized user rejected for product creation without processing files', async () => {
+      // Intentamos subir un archivo sin ser admin
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('test'), 'test.txt');
+
+      assert.strictEqual(response.status, 403);
+      // Si el middleware isAdmin va primero, debería fallar antes de que multer procese el archivo
+    });
+
+    await st.test('Multer rejects invalid file types', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', Buffer.from('test'), 'test.txt');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.error && response.body.error.includes('Tipo de archivo no permitido'));
+    });
+
+    await st.test('Multer rejects oversized files', async () => {
+      // 3MB buffer (el limite es 2MB)
+      const largeBuffer = Buffer.alloc(3 * 1024 * 1024);
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeBuffer, 'large.png');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.error && response.body.error.includes('File too large'));
+    });
+  });
+
   // Teardown
   await sequelize.close();
 });
