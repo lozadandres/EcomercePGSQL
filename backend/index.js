@@ -34,7 +34,12 @@ const app = express();
 app.use((req, res, next) => {
   console.log(`\n=== ${new Date().toISOString()} ===`);
   console.log(`${req.method} ${req.url}`);
-  console.log('Headers:', req.headers);
+
+  // Redactar headers sensibles
+  const safeHeaders = { ...req.headers };
+  if (safeHeaders['x-user-id']) safeHeaders['x-user-id'] = '[REDACTED]';
+
+  console.log('Headers:', safeHeaders);
   console.log('Content-Type:', req.get('Content-Type'));
   next();
 });
@@ -140,7 +145,7 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    next(error);
   }
 };
 
@@ -167,7 +172,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este recurso." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    next(error);
   }
 };
 
@@ -176,7 +181,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
 =========================== */
 
 // POST /registro → Registrar nuevo usuario
-app.post("/registro", async (req, res) => {
+app.post("/registro", async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
@@ -207,12 +212,12 @@ app.post("/registro", async (req, res) => {
       isAdmin: nuevoUsuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    next(error);
   }
 });
 
 // POST /login → Iniciar sesión
-app.post("/login", async (req, res) => {
+app.post("/login", async (req, res, next) => {
   try {
     const { email, password } = req.body;
     const usuario = await Usuario.findOne({ where: { email } });
@@ -228,7 +233,7 @@ app.post("/login", async (req, res) => {
       isAdmin: usuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    next(error);
   }
 });
 
@@ -511,12 +516,12 @@ app.get("/categorias/:id", async (req, res) => {
 });
 
 // POST /categorias → Crear categoría (admin)
-app.post("/categorias", isAdmin, async (req, res) => {
+app.post("/categorias", isAdmin, async (req, res, next) => {
     try {
         const nuevaCategoria = await Categoria.create(req.body);
         res.status(201).json(nuevaCategoria);
     } catch (error) {
-        res.status(500).json({ message: "Error al crear categoría", error: error.message });
+        next(error);
     }
 });
 
@@ -651,6 +656,21 @@ app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     }
 });
 
+
+// Middleware de manejo de errores centralizado
+app.use((err, req, res, next) => {
+  console.error('=== ERROR ===');
+  console.error(err);
+
+  const status = err.status || 500;
+  const message = status === 500 ? "Error interno del servidor" : err.message;
+
+  res.status(status).json({
+    message: message,
+    // No filtramos detalles internos en la respuesta JSON para producción/test
+    error: process.env.NODE_ENV === 'development' ? err.message : "Detalles ocultos por seguridad"
+  });
+});
 
 // Puerto
 const PORT = process.env.PORT || 5000;
