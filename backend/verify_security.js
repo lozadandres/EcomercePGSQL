@@ -65,6 +65,20 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Error Handling and Data Leakage', async (st) => {
+    await st.test('500 errors should not leak internal details', async () => {
+      // Trigger a 500 error by creating a category with missing name (allowNull: false)
+      const response = await request(app)
+        .post('/categorias')
+        .set('X-User-ID', admin.id.toString())
+        .send({}); // Missing name
+
+      assert.strictEqual(response.status, 500);
+      assert.strictEqual(response.body.message, "Error interno del servidor");
+      assert.strictEqual(response.body.error, "Detalles ocultos por seguridad");
+    });
+  });
+
   await t.test('isAdmin Middleware', async (st) => {
     await st.test('Admin can access user list', async () => {
       const response = await request(app)
