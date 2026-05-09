@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const fs = require("fs");
 const bcrypt = require("bcryptjs");
 const multer = require("multer");
 const path = require("path");
@@ -374,7 +375,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -419,12 +420,22 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
     res.status(201).json(productoCompleto);
   } catch (error) {
     console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    // Cleanup uploaded files on error
+    if (req.files && req.files.length > 0) {
+      req.files.forEach(file => {
+        try {
+          fs.unlinkSync(file.path);
+        } catch (unlinkError) {
+          console.error('Error deleting file during cleanup:', unlinkError);
+        }
+      });
+    }
+    res.status(500).json({ message: "Error interno del servidor" });
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -468,7 +479,18 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    console.error('Error updating product:', error);
+    // Cleanup uploaded files on error
+    if (req.files && req.files.length > 0) {
+      req.files.forEach(file => {
+        try {
+          fs.unlinkSync(file.path);
+        } catch (unlinkError) {
+          console.error('Error deleting file during cleanup:', unlinkError);
+        }
+      });
+    }
+    res.status(500).json({ message: "Error interno del servidor" });
   }
 });
 
