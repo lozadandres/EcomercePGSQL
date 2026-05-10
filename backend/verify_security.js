@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,33 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+
+    await st.test('Unauthorized file upload protection (Multer hardening)', async () => {
+      const uploadDir = path.join(__dirname, 'uploads');
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir);
+      }
+
+      const initialFiles = fs.readdirSync(uploadDir);
+
+      // Attempt to upload as regular user
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('fake image content'), 'test_security.jpg')
+        .field('name', 'Test Product')
+        .field('price', '10');
+
+      assert.strictEqual(response.status, 403);
+
+      const finalFiles = fs.readdirSync(uploadDir);
+      const newFiles = finalFiles.filter(f => !initialFiles.includes(f) && f !== '.gitkeep');
+
+      assert.strictEqual(newFiles.length, 0, 'No files should be uploaded if authorization fails');
+
+      // Cleanup just in case
+      newFiles.forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
     });
   });
 
