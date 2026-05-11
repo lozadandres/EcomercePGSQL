@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('node:fs');
+const path = require('node:path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,81 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Multer Hardening (Middleware Order)', async (st) => {
+    const uploadsDir = path.join(__dirname, 'uploads');
+
+    // Ensure uploads directory exists
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir);
+    }
+
+    const getUploadFiles = () => fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+
+    // Clean uploads before test
+    getUploadFiles().forEach(f => fs.unlinkSync(path.join(uploadsDir, f)));
+
+    await st.test('Unauthorized product creation does NOT upload files', async () => {
+      const testFile = path.join(__dirname, 'test_security.txt');
+      fs.writeFileSync(testFile, 'security test content');
+
+      try {
+        const response = await request(app)
+          .post('/productos')
+          .attach('images', testFile);
+
+        assert.strictEqual(response.status, 401);
+
+        const filesAfter = getUploadFiles();
+        assert.strictEqual(filesAfter.length, 0, 'Files were uploaded despite unauthorized request');
+      } finally {
+        if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+      }
+    });
+
+    await st.test('Non-admin product creation does NOT upload files', async () => {
+      const testFile = path.join(__dirname, 'test_security_non_admin.txt');
+      fs.writeFileSync(testFile, 'security test content');
+
+      try {
+        const response = await request(app)
+          .post('/productos')
+          .set('X-User-ID', user1.id.toString())
+          .attach('images', testFile);
+
+        assert.strictEqual(response.status, 403);
+
+        const filesAfter = getUploadFiles();
+        assert.strictEqual(filesAfter.length, 0, 'Files were uploaded by a non-admin user');
+      } finally {
+        if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+      }
+    });
+
+    await st.test('Admin product creation DOES upload files', async () => {
+      const testFile = path.join(__dirname, 'test_security_admin.txt');
+      fs.writeFileSync(testFile, 'security test content');
+
+      try {
+        const response = await request(app)
+          .post('/productos')
+          .set('X-User-ID', admin.id.toString())
+          .field('name', 'Secure Product')
+          .field('price', 100)
+          .attach('images', testFile);
+
+        assert.strictEqual(response.status, 201);
+
+        const filesAfter = getUploadFiles();
+        assert.ok(filesAfter.length > 0, 'Admin failed to upload files');
+
+        // Clean up
+        filesAfter.forEach(f => fs.unlinkSync(path.join(uploadsDir, f)));
+      } finally {
+        if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+      }
     });
   });
 
