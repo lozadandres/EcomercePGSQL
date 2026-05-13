@@ -65,6 +65,59 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Multer Hardening & Authorization Order', async (st) => {
+    const fs = require('fs');
+    const path = require('path');
+    const testFile = path.join(__dirname, 'test_security.png');
+    const largeFile = path.join(__dirname, 'large_security.jpg');
+    const txtFile = path.join(__dirname, 'test_security.txt');
+
+    // Create test files
+    fs.writeFileSync(testFile, 'fake image content');
+    fs.writeFileSync(txtFile, 'fake text content');
+    fs.writeFileSync(largeFile, Buffer.alloc(6 * 1024 * 1024)); // 6MB
+
+    await st.test('Unauthorized user cannot trigger upload (Middleware Order)', async () => {
+      const uploadsDir = path.join(__dirname, 'uploads');
+      const initialFiles = fs.readdirSync(uploadsDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', testFile);
+
+      assert.strictEqual(response.status, 403);
+
+      const finalFiles = fs.readdirSync(uploadsDir);
+      assert.strictEqual(finalFiles.length, initialFiles.length, 'No new files should be in uploads');
+    });
+
+    await st.test('Admin cannot upload invalid file type', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', txtFile);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('debe ser una imagen'));
+    });
+
+    await st.test('Admin cannot upload file exceeding size limit', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeFile);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+    });
+
+    // Cleanup
+    if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+    if (fs.existsSync(txtFile)) fs.unlinkSync(txtFile);
+    if (fs.existsSync(largeFile)) fs.unlinkSync(largeFile);
+  });
+
   await t.test('isAdmin Middleware', async (st) => {
     await st.test('Admin can access user list', async () => {
       const response = await request(app)
