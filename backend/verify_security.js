@@ -98,6 +98,40 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Product Management Security', async (st) => {
+    await st.test('Unauthorized user cannot upload files', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('fake-image-content'), 'test.png');
+
+      assert.strictEqual(response.status, 403);
+      assert.ok(response.body.message.includes('Acceso denegado'));
+    });
+
+    await st.test('Multer rejects non-image files', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', Buffer.from('fake-text-content'), 'test.txt');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Solo se permiten imágenes'));
+    });
+
+    await st.test('Multer rejects files exceeding size limit', async () => {
+      // Create a buffer larger than 5MB
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024);
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeBuffer, 'large-image.jpg');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+    });
+  });
+
   // Teardown
   await sequelize.close();
 });
