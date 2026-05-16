@@ -2,3 +2,8 @@
 **Vulnerability:** Insecure Direct Object Reference (IDOR) allowed any user to view, update, or clear another user's shopping cart by guessing their numeric ID in the URL.
 **Learning:** The application lacked ownership verification in the `/carrito/:usuarioId` routes, relying solely on the client-side `X-User-ID` header without server-side validation against the route parameters. Additionally, deactivated accounts remained functional for resource access.
 **Prevention:** Always implement an authorization middleware (like `isOwnerOrAdmin`) for user-specific resources to verify that the requester is either the resource owner or an administrator. Ensure all authorization checks also verify the user's active status.
+
+## 2026-05-16 - [Middleware Order Vulnerability in File Uploads]
+**Vulnerability:** The application executed the Multer middleware (responsible for file uploads) before the `isAdmin` authorization middleware in the `/productos` routes. This allowed unauthenticated and unauthorized users to upload files to the server's disk, leading to potential Denial of Service (DoS) through disk exhaustion and bypassing input validation.
+**Learning:** Middleware order is critical in Express. Parsing and saving multipart/form-data before verifying the user's identity or permissions exposes the server to resource abuse. Additionally, default Multer configurations often lack necessary security constraints like file size limits and mimetype filtering.
+**Prevention:** Always place authentication and authorization middlewares before any middleware that processes file uploads or heavy request bodies. Implement strict file size limits and validate both the mimetype and file extension on the server side to ensure only safe, expected file types are accepted.
