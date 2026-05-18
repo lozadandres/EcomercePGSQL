@@ -53,8 +53,29 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+// Filter for images only
+const fileFilter = (req, file, cb) => {
+  const allowedTypes = /jpeg|jpg|png|webp/;
+  const mimetype = allowedTypes.test(file.mimetype);
+  const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+
+  if (mimetype && extname) {
+    return cb(null, true);
+  }
+  cb(new Error("Solo se permiten archivos de imagen (jpeg, jpg, png, webp)."));
+};
+
+const upload = multer({
+  storage: storage,
+  fileFilter: fileFilter,
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+});
+
+const uploadMultiple = multer({
+  storage: storage,
+  fileFilter: fileFilter,
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+}).array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -374,7 +395,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -424,7 +445,7 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -651,6 +672,29 @@ app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     }
 });
 
+// Manejador de errores global
+app.use((err, req, res, next) => {
+  console.error('Global Error Handler:', err);
+
+  // Manejar errores de Multer
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: "El archivo es demasiado grande. El límite es de 5MB." });
+    }
+    return res.status(400).json({ message: "Error al subir el archivo", error: err.message });
+  }
+
+  // Manejar errores de validación de tipo de archivo (nuestro fileFilter)
+  if (err.message && err.message.includes("Solo se permiten archivos de imagen")) {
+    return res.status(400).json({ message: err.message });
+  }
+
+  // Error genérico - No filtrar detalles si es 500 para evitar fugas de información
+  const status = err.status || 500;
+  res.status(status).json({
+    message: status === 500 ? "Ocurrió un error interno en el servidor" : err.message
+  });
+});
 
 // Puerto
 const PORT = process.env.PORT || 5000;
