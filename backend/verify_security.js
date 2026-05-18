@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,71 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Multer Hardening & Middleware Order', async (st) => {
+    const uploadsDir = path.join(__dirname, 'uploads');
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir);
+    }
+
+    await st.test('File size limit (5MB)', async () => {
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024, 'a');
+      const filePath = path.join(__dirname, 'large_test.jpg');
+      fs.writeFileSync(filePath, largeBuffer);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .field('name', 'Large Product')
+        .field('price', 100)
+        .attach('images', filePath);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+
+      fs.unlinkSync(filePath);
+    });
+
+    await st.test('File type restriction', async () => {
+      const filePath = path.join(__dirname, 'test.txt');
+      fs.writeFileSync(filePath, 'this is a text file');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .field('name', 'Text Product')
+        .field('price', 50)
+        .attach('images', filePath);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Solo se permiten archivos de imagen'));
+
+      fs.unlinkSync(filePath);
+    });
+
+    await st.test('Middleware order (isAdmin before Multer)', async () => {
+      const filePath = path.join(__dirname, 'unauthorized.png');
+      fs.writeFileSync(filePath, 'fake image content');
+
+      const beforeFiles = fs.readdirSync(uploadsDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .field('name', 'Unauthorized Product')
+        .field('price', 20)
+        .attach('images', filePath);
+
+      assert.strictEqual(response.status, 403);
+
+      const afterFiles = fs.readdirSync(uploadsDir);
+      const newFiles = afterFiles.filter(f => !beforeFiles.includes(f) && f !== '.gitkeep');
+
+      assert.strictEqual(newFiles.length, 0, 'Multer should NOT have processed the file for an unauthorized request');
+
+      fs.unlinkSync(filePath);
     });
   });
 
