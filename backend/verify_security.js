@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const request = require('supertest');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
@@ -95,6 +97,48 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Multer Hardening', async (st) => {
+    await st.test('Unauthorized product creation should not process files', async () => {
+      const uploadsDir = path.join(__dirname, 'uploads');
+      const initialFiles = fs.readdirSync(uploadsDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .attach('images', Buffer.from('fake image'), 'unauthorized.jpg')
+        .field('name', 'Hack')
+        .field('price', '0');
+
+      assert.strictEqual(response.status, 401);
+      const finalFiles = fs.readdirSync(uploadsDir);
+      assert.strictEqual(finalFiles.length, initialFiles.length, 'No new files should be created');
+    });
+
+    await st.test('File size limit (5MB) is enforced', async () => {
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024); // 6MB
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeBuffer, 'too_large.jpg')
+        .field('name', 'Large Product')
+        .field('price', '10');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+    });
+
+    await st.test('File type restriction is enforced', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', Buffer.from('console.log("malicious")'), 'script.js')
+        .field('name', 'Malicious')
+        .field('price', '10');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Solo se permiten imágenes'));
     });
   });
 
