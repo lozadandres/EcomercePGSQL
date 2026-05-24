@@ -98,6 +98,47 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Multer Hardening and Middleware Order', async (st) => {
+    const dummyImage = Buffer.from('fake-image-content');
+    const largeFile = Buffer.alloc(6 * 1024 * 1024); // 6MB
+    const textFile = Buffer.from('this is a text file, not an image');
+
+    await st.test('Middleware Order: Authorization before Multer', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', dummyImage, 'test.jpg');
+
+      assert.strictEqual(response.status, 403);
+    });
+
+    await st.test('Multer: File Size Limit (Expect 400)', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .field('name', 'Large Product')
+        .field('price', 100)
+        .attach('images', largeFile, 'large.jpg');
+
+      assert.strictEqual(response.status, 400);
+      const msg = response.body.message.toLowerCase();
+      assert.ok(msg.includes('demasiado grande') || msg.includes('too large'));
+    });
+
+    await st.test('Multer: File Type Filter (Expect 400)', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .field('name', 'Text File')
+        .field('price', 100)
+        .attach('images', textFile, 'test.txt');
+
+      assert.strictEqual(response.status, 400);
+      const msg = response.body.message.toLowerCase();
+      assert.ok(msg.includes('imágenes') || msg.includes('images'));
+    });
+  });
+
   // Teardown
   await sequelize.close();
 });

@@ -53,8 +53,24 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const fileFilter = (req, file, cb) => {
+  const filetypes = /jpeg|jpg|png|webp/;
+  const mimetype = filetypes.test(file.mimetype);
+  const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+
+  if (mimetype && extname) {
+    return cb(null, true);
+  }
+  cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp)"));
+};
+
+const upload = multer({
+  storage: storage,
+  fileFilter: fileFilter,
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB
+});
+
+const uploadMultiple = upload.array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -140,7 +156,7 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -167,7 +183,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este recurso." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -176,7 +192,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
 =========================== */
 
 // POST /registro → Registrar nuevo usuario
-app.post("/registro", async (req, res) => {
+app.post("/registro", async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
@@ -207,12 +223,12 @@ app.post("/registro", async (req, res) => {
       isAdmin: nuevoUsuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    next(error);
   }
 });
 
 // POST /login → Iniciar sesión
-app.post("/login", async (req, res) => {
+app.post("/login", async (req, res, next) => {
   try {
     const { email, password } = req.body;
     const usuario = await Usuario.findOne({ where: { email } });
@@ -228,7 +244,7 @@ app.post("/login", async (req, res) => {
       isAdmin: usuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    next(error);
   }
 });
 
@@ -374,11 +390,8 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res, next) => {
   console.log('POST /productos called');
-  console.log('Request body:', req.body);
-  console.log('Request files:', req.files);
-  console.log('User ID from header:', req.header("X-User-ID"));
   
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
@@ -415,16 +428,14 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
       ]
     });
     
-    console.log('Product created successfully:', productoCompleto.toJSON());
     res.status(201).json(productoCompleto);
   } catch (error) {
-    console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    next(error);
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res, next) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -468,7 +479,7 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    next(error);
   }
 });
 
@@ -651,6 +662,23 @@ app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
     }
 });
 
+
+// Global error handler
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: "El archivo es demasiado grande (máximo 5MB)" });
+    }
+    return res.status(400).json({ message: err.message });
+  }
+
+  if (err.message && err.message.includes("Solo se permiten imágenes")) {
+    return res.status(400).json({ message: err.message });
+  }
+
+  console.error(err.stack);
+  res.status(500).json({ message: "Ocurrió un error interno en el servidor" });
+});
 
 // Puerto
 const PORT = process.env.PORT || 5000;
