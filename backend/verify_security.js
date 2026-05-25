@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
 const { app, Usuario, Carrito, sequelize } = require('./index');
+const fs = require('fs');
+const path = require('path');
 
 test('Security Verification', async (t) => {
   let user1, user2, admin, inactiveUser;
@@ -96,6 +98,58 @@ test('Security Verification', async (t) => {
       // Reactivate for other tests
       await admin.update({ isActive: true });
     });
+  });
+
+  await t.test('Product Management Authorization', async (st) => {
+    await st.test('Unauthorized user cannot create product', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .field('name', 'Test Product')
+        .field('price', 100);
+
+      assert.strictEqual(response.status, 403);
+    });
+  });
+
+  await t.test('Multer Hardening', async (st) => {
+    const testImagePath = path.join(__dirname, 'test_image.png');
+    const testLargeFilePath = path.join(__dirname, 'large_file.png');
+    const testInvalidFilePath = path.join(__dirname, 'test.txt');
+
+    // Create test files
+    fs.writeFileSync(testImagePath, 'fake image data');
+    fs.writeFileSync(testLargeFilePath, Buffer.alloc(6 * 1024 * 1024)); // 6MB
+    fs.writeFileSync(testInvalidFilePath, 'invalid file type');
+
+    await st.test('Should reject files over 5MB', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', testLargeFilePath)
+        .field('name', 'Big Image Product')
+        .field('price', 10);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+    });
+
+    await st.test('Should reject non-image files', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', testInvalidFilePath)
+        .field('name', 'Invalid File Product')
+        .field('price', 10);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Solo se permiten imágenes'));
+    });
+
+    // Clean up
+    if (fs.existsSync(testImagePath)) fs.unlinkSync(testImagePath);
+    if (fs.existsSync(testLargeFilePath)) fs.unlinkSync(testLargeFilePath);
+    if (fs.existsSync(testInvalidFilePath)) fs.unlinkSync(testInvalidFilePath);
   });
 
   // Teardown
