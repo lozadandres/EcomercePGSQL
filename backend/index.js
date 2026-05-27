@@ -53,8 +53,21 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: (req, file, cb) => {
+    const filetypes = /jpeg|jpg|png|webp/;
+    const mimetype = filetypes.test(file.mimetype);
+    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
+
+    if (mimetype && extname) {
+      return cb(null, true);
+    }
+    cb(new Error("Solo se permiten imágenes (jpeg, jpg, png, webp)"));
+  }
+});
+const uploadMultiple = upload.array('images', 10); // Máximo 10 imágenes
 
 /* ===========================
    MODELOS
@@ -140,7 +153,7 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    next(error);
   }
 };
 
@@ -167,7 +180,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este recurso." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    next(error);
   }
 };
 
@@ -176,7 +189,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
 =========================== */
 
 // POST /registro → Registrar nuevo usuario
-app.post("/registro", async (req, res) => {
+app.post("/registro", async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) {
@@ -207,12 +220,12 @@ app.post("/registro", async (req, res) => {
       isAdmin: nuevoUsuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    next(error);
   }
 });
 
 // POST /login → Iniciar sesión
-app.post("/login", async (req, res) => {
+app.post("/login", async (req, res, next) => {
   try {
     const { email, password } = req.body;
     const usuario = await Usuario.findOne({ where: { email } });
@@ -228,7 +241,7 @@ app.post("/login", async (req, res) => {
       isAdmin: usuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    next(error);
   }
 });
 
@@ -237,17 +250,17 @@ app.post("/login", async (req, res) => {
 =========================== */
 
 // GET /usuarios → Obtener todos los usuarios
-app.get("/usuarios", isAdmin, async (req, res) => {
+app.get("/usuarios", isAdmin, async (req, res, next) => {
   try {
     const usuarios = await Usuario.findAll({ attributes: { exclude: ["password"] } });
     res.json(usuarios);
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener usuarios", error: error.message });
+    next(error);
   }
 });
 
 // GET /usuarios/:id → Obtener un usuario por ID
-app.get("/usuarios/:id", isAdmin, async (req, res) => {
+app.get("/usuarios/:id", isAdmin, async (req, res, next) => {
   try {
     const usuario = await Usuario.findByPk(req.params.id, { attributes: { exclude: ["password"] } });
     if (usuario) {
@@ -256,12 +269,12 @@ app.get("/usuarios/:id", isAdmin, async (req, res) => {
       res.status(404).json({ message: "Usuario no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener usuario", error: error.message });
+    next(error);
   }
 });
 
 // POST /usuarios → Crear un nuevo usuario (admin)
-app.post("/usuarios", isAdmin, async (req, res) => {
+app.post("/usuarios", isAdmin, async (req, res, next) => {
   try {
     const { name, email, password, isAdmin: newIsAdmin, isActive } = req.body;
     if (!name || !email || !password) {
@@ -291,12 +304,12 @@ app.post("/usuarios", isAdmin, async (req, res) => {
       isActive: nuevoUsuario.isActive,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error al crear usuario", error: error.message });
+    next(error);
   }
 });
 
 // PUT /usuarios/:id → Actualizar datos del usuario
-app.put("/usuarios/:id", isAdmin, async (req, res) => {
+app.put("/usuarios/:id", isAdmin, async (req, res, next) => {
     try {
         const { name, email, isAdmin: newIsAdmin, isActive } = req.body;
         const usuario = await Usuario.findByPk(req.params.id);
@@ -316,12 +329,12 @@ app.put("/usuarios/:id", isAdmin, async (req, res) => {
             isActive: usuario.isActive,
         });
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar usuario", error: error.message });
+        next(error);
     }
 });
 
 // DELETE /usuarios/:id → Eliminar usuario
-app.delete("/usuarios/:id", isAdmin, async (req, res) => {
+app.delete("/usuarios/:id", isAdmin, async (req, res, next) => {
     try {
         const deleted = await Usuario.destroy({ where: { id: req.params.id } });
         if (deleted) {
@@ -330,7 +343,7 @@ app.delete("/usuarios/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Usuario no encontrado" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar usuario", error: error.message });
+        next(error);
     }
 });
 
@@ -340,7 +353,7 @@ app.delete("/usuarios/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /productos → Listar todos los productos
-app.get("/productos", async (req, res) => {
+app.get("/productos", async (req, res, next) => {
   try {
     const productos = await Producto.findAll({ 
       include: [
@@ -350,12 +363,12 @@ app.get("/productos", async (req, res) => {
     });
     res.json(productos);
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener productos", error: error.message });
+    next(error);
   }
 });
 
 // GET /productos/:id → Obtener producto por ID
-app.get("/productos/:id", async (req, res) => {
+app.get("/productos/:id", async (req, res, next) => {
   try {
     const producto = await Producto.findByPk(req.params.id, { 
       include: [
@@ -369,12 +382,12 @@ app.get("/productos/:id", async (req, res) => {
       res.status(404).json({ message: "Producto no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al obtener producto", error: error.message });
+    next(error);
   }
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res, next) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -419,12 +432,12 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
     res.status(201).json(productoCompleto);
   } catch (error) {
     console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    next(error);
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res, next) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -468,12 +481,12 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    next(error);
   }
 });
 
 // DELETE /productos/:id → Eliminar producto (admin)
-app.delete("/productos/:id", isAdmin, async (req, res) => {
+app.delete("/productos/:id", isAdmin, async (req, res, next) => {
   try {
     const deleted = await Producto.destroy({ where: { id: req.params.id } });
     if (deleted) {
@@ -482,7 +495,7 @@ app.delete("/productos/:id", isAdmin, async (req, res) => {
         res.status(404).json({ message: "Producto no encontrado" });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al eliminar producto", error: error.message });
+    next(error);
   }
 });
 
@@ -491,37 +504,37 @@ app.delete("/productos/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /categorias → Listar categorías
-app.get("/categorias", async (req, res) => {
+app.get("/categorias", async (req, res, next) => {
     try {
         const categorias = await Categoria.findAll();
         res.json(categorias);
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener categorías", error: error.message });
+        next(error);
     }
 });
 
 // GET /categorias/:id → Obtener productos por categoría
-app.get("/categorias/:id", async (req, res) => {
+app.get("/categorias/:id", async (req, res, next) => {
     try {
         const productos = await Producto.findAll({ where: { CategoriaId: req.params.id } });
         res.json(productos);
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener productos por categoría", error: error.message });
+        next(error);
     }
 });
 
 // POST /categorias → Crear categoría (admin)
-app.post("/categorias", isAdmin, async (req, res) => {
+app.post("/categorias", isAdmin, async (req, res, next) => {
     try {
         const nuevaCategoria = await Categoria.create(req.body);
         res.status(201).json(nuevaCategoria);
     } catch (error) {
-        res.status(500).json({ message: "Error al crear categoría", error: error.message });
+        next(error);
     }
 });
 
 // PUT /categorias/:id → Editar categoría (admin)
-app.put("/categorias/:id", isAdmin, async (req, res) => {
+app.put("/categorias/:id", isAdmin, async (req, res, next) => {
     try {
         const [updated] = await Categoria.update(req.body, { where: { id: req.params.id } });
         if (updated) {
@@ -531,12 +544,12 @@ app.put("/categorias/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Categoría no encontrada" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar categoría", error: error.message });
+        next(error);
     }
 });
 
 // DELETE /categorias/:id → Eliminar categoría (admin)
-app.delete("/categorias/:id", isAdmin, async (req, res) => {
+app.delete("/categorias/:id", isAdmin, async (req, res, next) => {
     try {
         const deleted = await Categoria.destroy({ where: { id: req.params.id } });
         if (deleted) {
@@ -545,7 +558,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
             res.status(404).json({ message: "Categoría no encontrada" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar categoría", error: error.message });
+        next(error);
     }
 });
 
@@ -554,7 +567,7 @@ app.delete("/categorias/:id", isAdmin, async (req, res) => {
 =========================== */
 
 // GET /carrito/:usuarioId → Obtener carrito de un usuario
-app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
+app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res, next) => {
     try {
         const carrito = await Carrito.findOne({
             where: { UsuarioId: req.params.usuarioId },
@@ -566,12 +579,12 @@ app.get("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
             res.status(404).json({ message: "Carrito no encontrado" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al obtener el carrito", error: error.message });
+        next(error);
     }
 });
 
 // POST /carrito/:usuarioId → Agregar producto al carrito
-app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
+app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res, next) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -593,12 +606,12 @@ app.post("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
 
         res.status(201).json(carritoProducto);
     } catch (error) {
-        res.status(500).json({ message: "Error al agregar producto al carrito", error: error.message });
+        next(error);
     }
 });
 
 // PUT /carrito/:usuarioId → Actualizar cantidad de un producto
-app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
+app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res, next) => {
     try {
         const { productoId, quantity } = req.body;
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
@@ -615,12 +628,12 @@ app.put("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
             res.status(404).json({ message: "Producto no encontrado en el carrito" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al actualizar el carrito", error: error.message });
+        next(error);
     }
 });
 
 // DELETE /carrito/:usuarioId/:prodId → Eliminar un producto del carrito
-app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res) => {
+app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res, next) => {
     try {
         const { usuarioId, prodId } = req.params;
         const carrito = await Carrito.findOne({ where: { UsuarioId: usuarioId } });
@@ -635,19 +648,19 @@ app.delete("/carrito/:usuarioId/:prodId", isOwnerOrAdmin, async (req, res) => {
             res.status(404).json({ message: "Producto no encontrado en el carrito" });
         }
     } catch (error) {
-        res.status(500).json({ message: "Error al eliminar producto del carrito", error: error.message });
+        next(error);
     }
 });
 
 // DELETE /carrito/:usuarioId → Vaciar carrito
-app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res) => {
+app.delete("/carrito/:usuarioId", isOwnerOrAdmin, async (req, res, next) => {
     try {
         const carrito = await Carrito.findOne({ where: { UsuarioId: req.params.usuarioId } });
         if (!carrito) return res.status(404).json({ message: "Carrito no encontrado" });
         await CarritoProducto.destroy({ where: { CarritoId: carrito.id } });
         res.status(204).send();
     } catch (error) {
-        res.status(500).json({ message: "Error al vaciar el carrito", error: error.message });
+        next(error);
     }
 });
 
@@ -659,5 +672,22 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`Servidor funcionando en el puerto ${PORT}`);
   });
 }
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ message: "El archivo es demasiado grande. Máximo 5MB." });
+    }
+    return res.status(400).json({ message: "Error en la subida de archivos", error: err.message });
+  }
+
+  if (err.message === "Solo se permiten imágenes (jpeg, jpg, png, webp)") {
+    return res.status(400).json({ message: err.message });
+  }
+
+  console.error(err.stack);
+  res.status(500).json({ message: "Algo salió mal en el servidor" });
+});
 
 module.exports = { app, Usuario, Carrito, sequelize };
