@@ -65,6 +65,61 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Multer Hardening and Middleware Order', async (st) => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+
+    await st.test('Unauthorized user cannot upload files (Middleware Order)', async () => {
+      const testFile = path.join(__dirname, 'repro_test.jpg');
+      fs.writeFileSync(testFile, 'fake image content');
+
+      const initialFiles = fs.readdirSync(path.join(__dirname, 'uploads'));
+
+      const response = await request(app)
+        .post('/productos')
+        .attach('images', testFile)
+        .field('name', 'Unauthorized');
+
+      fs.unlinkSync(testFile);
+
+      assert.strictEqual(response.status, 401);
+      const finalFiles = fs.readdirSync(path.join(__dirname, 'uploads'));
+      const newFiles = finalFiles.filter(file => !initialFiles.includes(file));
+      assert.strictEqual(newFiles.length, 0, 'File should not be uploaded for unauthorized requests');
+    });
+
+    await st.test('Rejected file types (FileFilter)', async () => {
+      const testFile = path.join(__dirname, 'repro_test.txt');
+      fs.writeFileSync(testFile, 'text content');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', testFile);
+
+      fs.unlinkSync(testFile);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Solo se permiten imágenes'));
+    });
+
+    await st.test('File size limit', async () => {
+      const testFile = path.join(__dirname, 'large_file.jpg');
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024); // 6MB
+      fs.writeFileSync(testFile, largeBuffer);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', testFile);
+
+      fs.unlinkSync(testFile);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+    });
+  });
+
   await t.test('isAdmin Middleware', async (st) => {
     await st.test('Admin can access user list', async () => {
       const response = await request(app)
