@@ -37,7 +37,7 @@ test('Security Verification', async (t) => {
         .set('X-User-ID', user1.id.toString());
 
       assert.strictEqual(response.status, 403);
-      assert.ok(response.body.message.includes('No tienes permiso para acceder a este recurso'));
+      assert.ok(response.body.message.includes('No tienes permiso para este recurso'));
     });
 
     await st.test('Admin can access any user\'s cart', async () => {
@@ -54,7 +54,7 @@ test('Security Verification', async (t) => {
         .set('X-User-ID', inactiveUser.id.toString());
 
       assert.strictEqual(response.status, 403);
-      assert.ok(response.body.message.includes('Usuario no encontrado o inactivo'));
+      assert.ok(response.body.message.includes('Usuario inactivo'));
     });
 
     await st.test('Access denied if X-User-ID header is missing', async () => {
