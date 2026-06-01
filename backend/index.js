@@ -221,6 +221,10 @@ app.post("/login", async (req, res) => {
       return res.status(401).json({ message: "Credenciales inválidas" });
     }
 
+    if (!usuario.isActive) {
+      return res.status(401).json({ message: "La cuenta está desactivada. Contacte al administrador." });
+    }
+
     res.json({
       id: usuario.id,
       name: usuario.name,
