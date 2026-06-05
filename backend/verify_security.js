@@ -65,6 +65,39 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('File Upload Hardening', async (st) => {
+    await st.test('Unauthorized user cannot upload files (blocked by isAdmin)', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString()) // Regular user
+        .attach('images', Buffer.from('fake image content'), 'test.jpg');
+
+      assert.strictEqual(response.status, 403);
+      assert.ok(response.body.message.includes('permisos de administrador'));
+    });
+
+    await st.test('Admin cannot upload non-image files', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', Buffer.from('malicious content'), 'test.txt');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Solo se permiten imágenes'));
+    });
+
+    await st.test('Admin cannot upload files larger than 5MB', async () => {
+      const largeBuffer = Buffer.allocUnsafe(6 * 1024 * 1024); // 6MB
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeBuffer, 'large.jpg');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('File too large'));
+    });
+  });
+
   await t.test('isAdmin Middleware', async (st) => {
     await st.test('Admin can access user list', async () => {
       const response = await request(app)

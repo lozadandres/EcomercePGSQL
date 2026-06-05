@@ -34,7 +34,10 @@ const app = express();
 app.use((req, res, next) => {
   console.log(`\n=== ${new Date().toISOString()} ===`);
   console.log(`${req.method} ${req.url}`);
-  console.log('Headers:', req.headers);
+  // Redactar X-User-ID de los headers para seguridad
+  const sanitizedHeaders = { ...req.headers };
+  if (sanitizedHeaders['x-user-id']) sanitizedHeaders['x-user-id'] = '[REDACTED]';
+  console.log('Headers:', sanitizedHeaders);
   console.log('Content-Type:', req.get('Content-Type'));
   next();
 });
@@ -53,8 +56,26 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/png'];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Solo se permiten imágenes JPEG y PNG'), false);
+    }
+  }
+});
+const uploadMultiple = (req, res, next) => {
+  upload.array('images', 10)(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ message: err.message });
+    }
+    next();
+  });
+};
 
 /* ===========================
    MODELOS
@@ -140,7 +161,7 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -167,7 +188,7 @@ const isOwnerOrAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este recurso." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -207,7 +228,7 @@ app.post("/registro", async (req, res) => {
       isAdmin: nuevoUsuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    res.status(500).json({ message: "Error en el registro" });
   }
 });
 
@@ -228,7 +249,7 @@ app.post("/login", async (req, res) => {
       isAdmin: usuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    res.status(500).json({ message: "Error en el login" });
   }
 });
 
@@ -374,7 +395,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -419,12 +440,12 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
     res.status(201).json(productoCompleto);
   } catch (error) {
     console.error('Error creating product:', error);
-    res.status(500).json({ message: "Error al crear producto", error: error.message });
+    res.status(500).json({ message: "Error al crear producto" });
   }
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
@@ -468,7 +489,7 @@ app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
     
     res.json(updatedProducto);
   } catch (error) {
-    res.status(500).json({ message: "Error al actualizar producto", error: error.message });
+    res.status(500).json({ message: "Error al actualizar producto" });
   }
 });
 
