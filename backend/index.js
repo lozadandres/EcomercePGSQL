@@ -53,8 +53,33 @@ const storage = multer.diskStorage({
   }
 })
 
-const upload = multer({ storage: storage });
-const uploadMultiple = multer({ storage: storage }).array('images', 10); // Máximo 10 imágenes
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // Limite de 5MB
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Tipo de archivo no permitido. Solo se aceptan imágenes (JPEG, PNG, WebP).'), false);
+    }
+  }
+});
+
+const uploadMultipleRaw = upload.array('images', 10); // Máximo 10 imágenes
+
+const uploadMultiple = (req, res, next) => {
+  uploadMultipleRaw(req, res, function (err) {
+    if (err instanceof multer.MulterError) {
+      // Errores específicos de Multer (como tamaño de archivo)
+      return res.status(400).json({ message: "Error al subir archivos", error: err.message });
+    } else if (err) {
+      // Otros errores (como tipo de archivo no permitido)
+      return res.status(400).json({ message: err.message });
+    }
+    next();
+  });
+};
 
 /* ===========================
    MODELOS
@@ -221,6 +246,10 @@ app.post("/login", async (req, res) => {
       return res.status(401).json({ message: "Credenciales inválidas" });
     }
 
+    if (!usuario.isActive) {
+      return res.status(401).json({ message: "Cuenta desactivada. Por favor, contacta al administrador." });
+    }
+
     res.json({
       id: usuario.id,
       name: usuario.name,
@@ -374,7 +403,7 @@ app.get("/productos/:id", async (req, res) => {
 });
 
 // POST /productos → Crear nuevo producto (admin)
-app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
+app.post("/productos", [isAdmin, uploadMultiple], async (req, res) => {
   console.log('POST /productos called');
   console.log('Request body:', req.body);
   console.log('Request files:', req.files);
@@ -424,7 +453,7 @@ app.post("/productos", [uploadMultiple, isAdmin], async (req, res) => {
 });
 
 // PUT /productos/:id → Editar producto (admin)
-app.put("/productos/:id", [uploadMultiple, isAdmin], async (req, res) => {
+app.put("/productos/:id", [isAdmin, uploadMultiple], async (req, res) => {
   try {
     const { name, price, description, stock, CategoriaId } = req.body;
     const updateData = { name, price, description, stock, CategoriaId };
