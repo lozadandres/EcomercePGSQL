@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const request = require('supertest');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
@@ -95,6 +97,34 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Middleware Order - Unauthorized Upload', async (st) => {
+    await st.test('Files should not be saved if authorization fails', async () => {
+      const uploadsDir = path.join(__dirname, 'uploads');
+      const beforeFiles = fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('fake-image-content'), 'security-test.png')
+        .field('name', 'Test Product')
+        .field('price', '100');
+
+      assert.strictEqual(response.status, 403, 'Should be forbidden');
+
+      const afterFiles = fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+
+      // If this fails, it means files were saved despite 403
+      assert.strictEqual(afterFiles.length, beforeFiles.length, 'No new files should be created in uploads directory');
+
+      // Cleanup if any file was actually created (for robustness)
+      afterFiles.forEach(file => {
+        if (!beforeFiles.includes(file)) {
+          fs.unlinkSync(path.join(uploadsDir, file));
+        }
+      });
     });
   });
 
