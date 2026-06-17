@@ -34,7 +34,15 @@ const app = express();
 app.use((req, res, next) => {
   console.log(`\n=== ${new Date().toISOString()} ===`);
   console.log(`${req.method} ${req.url}`);
-  console.log('Headers:', req.headers);
+
+  // Redactar cabeceras sensibles antes de loguear
+  const sensitiveHeaders = ['x-user-id', 'authorization', 'cookie'];
+  const sanitizedHeaders = { ...req.headers };
+  sensitiveHeaders.forEach(h => {
+    if (sanitizedHeaders[h]) sanitizedHeaders[h] = '[REDACTED]';
+  });
+
+  console.log('Headers:', sanitizedHeaders);
   console.log('Content-Type:', req.get('Content-Type'));
   next();
 });
@@ -140,7 +148,8 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. Se requieren permisos de administrador y cuenta activa." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    console.error("Error en isAdmin middleware:", error);
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -167,7 +176,8 @@ const isOwnerOrAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Acceso denegado. No tienes permiso para acceder a este recurso." });
     }
   } catch (error) {
-    res.status(500).json({ message: "Error al verificar permisos", error: error.message });
+    console.error("Error en isOwnerOrAdmin middleware:", error);
+    res.status(500).json({ message: "Error al verificar permisos" });
   }
 };
 
@@ -207,7 +217,8 @@ app.post("/registro", async (req, res) => {
       isAdmin: nuevoUsuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el registro", error: error.message });
+    console.error("Error en /registro:", error);
+    res.status(500).json({ message: "Error en el registro" });
   }
 });
 
@@ -228,7 +239,8 @@ app.post("/login", async (req, res) => {
       isAdmin: usuario.isAdmin,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error en el login", error: error.message });
+    console.error("Error en /login:", error);
+    res.status(500).json({ message: "Error en el login" });
   }
 });
 
