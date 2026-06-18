@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('node:fs');
+const path = require('node:path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,23 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Middleware Order - Multer Hardening', async (st) => {
+    await st.test('Unauthorized file upload should not save file to disk', async () => {
+      const uploadDir = path.join(__dirname, 'uploads');
+      const filesBefore = fs.readdirSync(uploadDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString()) // Regular user, not admin
+        .attach('images', Buffer.from('test image content'), 'test.png');
+
+      assert.strictEqual(response.status, 403);
+
+      const filesAfter = fs.readdirSync(uploadDir);
+      assert.strictEqual(filesAfter.length, filesBefore.length, 'File should not have been saved to disk');
     });
   });
 
