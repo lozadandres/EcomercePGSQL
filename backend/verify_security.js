@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,38 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Product Management Hardening', async (st) => {
+    const uploadsDir = path.join(__dirname, 'uploads');
+
+    await st.test('Unauthorized user cannot upload files', async () => {
+      const filesBefore = fs.readdirSync(uploadsDir).length;
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .field('name', 'Unauthorized Product')
+        .field('price', '100')
+        .attach('images', Buffer.from('fake image content'), 'test.jpg');
+
+      assert.strictEqual(response.status, 403);
+
+      const filesAfter = fs.readdirSync(uploadsDir).length;
+      assert.strictEqual(filesAfter, filesBefore, 'Security violation: File was saved despite authorization failure');
+    });
+
+    await st.test('Internal error messages are not leaked', async () => {
+      const response = await request(app)
+        .post('/registro')
+        .send({ name: 'Test', email: 'invalid-email', password: '123' });
+
+      // If there's an error, it should not contain "error: ..." or detailed db messages
+      if (response.status === 500) {
+        assert.ok(!response.body.error, 'Internal error details leaked in response body');
+        assert.strictEqual(response.body.message.includes('Error interno'), true);
+      }
     });
   });
 
