@@ -66,6 +66,23 @@ test('Security Verification', async (t) => {
   });
 
   await t.test('isAdmin Middleware', async (st) => {
+    await st.test('Unauthorized file upload attempt (Middleware Order)', async () => {
+      const fs = require('fs');
+      const path = require('path');
+      const uploadsDir = path.join(__dirname, 'uploads');
+      const initialFiles = fs.readdirSync(uploadsDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .attach('images', Buffer.from('fake image'), 'test.png');
+
+      assert.strictEqual(response.status, 401);
+
+      const finalFiles = fs.readdirSync(uploadsDir);
+      const newFiles = finalFiles.filter(f => !initialFiles.includes(f) && f !== '.gitkeep');
+      assert.strictEqual(newFiles.length, 0, 'No files should be uploaded for unauthorized requests');
+    });
+
     await st.test('Admin can access user list', async () => {
       const response = await request(app)
         .get('/usuarios')
