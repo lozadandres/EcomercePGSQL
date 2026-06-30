@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const path = require('path');
+const fs = require('fs');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,41 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Product Management Security', async (st) => {
+    await st.test('Unauthorized user cannot upload files', async () => {
+      const uploadsDir = path.join(__dirname, 'uploads');
+      const testFile = path.join(__dirname, 'unauthorized_test.png');
+      fs.writeFileSync(testFile, 'dummy content');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', testFile);
+
+      assert.strictEqual(response.status, 403);
+
+      const files = fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+      assert.strictEqual(files.length, 0, 'No files should be uploaded on unauthorized requests');
+
+      if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+    });
+
+    await st.test('Admin cannot upload non-image files', async () => {
+      const testFile = path.join(__dirname, 'invalid.txt');
+      fs.writeFileSync(testFile, 'dummy content');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', testFile);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('validación'));
+
+      if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
     });
   });
 
