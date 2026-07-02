@@ -98,6 +98,48 @@ test('Security Verification', async (t) => {
     });
   });
 
+  await t.test('Upload Hardening', async (st) => {
+    const fs = require('fs');
+    const path = require('path');
+    const uploadDir = path.join(__dirname, 'uploads');
+
+    await st.test('Unauthorized user cannot upload files (Auth before Multer)', async () => {
+      const initialFiles = fs.readdirSync(uploadDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('fake image'), 'test.png');
+
+      assert.strictEqual(response.status, 403);
+
+      const finalFiles = fs.readdirSync(uploadDir);
+      const newFiles = finalFiles.filter(f => !initialFiles.includes(f) && f !== '.gitkeep');
+      assert.strictEqual(newFiles.length, 0, 'File should not have been saved to disk');
+    });
+
+    await st.test('Multer rejects files over 5MB', async () => {
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024);
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeBuffer, 'large.png');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Error al subir archivos'));
+    });
+
+    await st.test('Multer rejects invalid mime types', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', Buffer.from('not an image'), 'test.txt');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Invalid file type'));
+    });
+  });
+
   // Teardown
   await sequelize.close();
 });
