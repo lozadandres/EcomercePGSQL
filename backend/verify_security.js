@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,49 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Product Upload Security', async (st) => {
+    const uploadsDir = path.join(__dirname, 'uploads');
+
+    await st.test('Unauthorized user cannot upload files', async () => {
+      const beforeFiles = fs.readdirSync(uploadsDir);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('test image'), 'unauthorized.jpg')
+        .field('name', 'Hacker Product');
+
+      assert.strictEqual(response.status, 403);
+
+      const afterFiles = fs.readdirSync(uploadsDir);
+      const newFiles = afterFiles.filter(f => !beforeFiles.includes(f) && f !== '.gitkeep');
+      assert.strictEqual(newFiles.length, 0, 'File should not be saved to disk for unauthorized requests');
+    });
+
+    await st.test('Invalid file type is rejected', async () => {
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', Buffer.from('not an image'), 'test.txt')
+        .field('name', 'Text Product');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Tipo de archivo no permitido'));
+    });
+
+    await st.test('Large file is rejected', async () => {
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024); // 6MB
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeBuffer, 'large.jpg')
+        .field('name', 'Big Product');
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Error de carga de archivos'));
     });
   });
 
