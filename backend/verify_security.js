@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -62,6 +64,57 @@ test('Security Verification', async (t) => {
         .get(`/carrito/${user1.id}`);
 
       assert.strictEqual(response.status, 401);
+    });
+  });
+
+  await t.test('Middleware Order and File Upload Hardening', async (st) => {
+    const uploadsDir = path.join(__dirname, 'uploads');
+
+    await st.test('Unauthorized user cannot upload files', async () => {
+      const testFilePath = path.join(__dirname, 'security_test.png');
+      fs.writeFileSync(testFilePath, 'dummy content');
+
+      const response = await request(app)
+        .post('/productos')
+        .attach('images', testFilePath);
+
+      assert.strictEqual(response.status, 401);
+
+      const files = fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+      assert.strictEqual(files.length, 0, 'Files should not be saved if unauthorized');
+
+      if (fs.existsSync(testFilePath)) fs.unlinkSync(testFilePath);
+    });
+
+    await st.test('Multer rejects large files', async () => {
+      const largeFilePath = path.join(__dirname, 'large_file.png');
+      const largeBuffer = Buffer.alloc(6 * 1024 * 1024); // 6MB
+      fs.writeFileSync(largeFilePath, largeBuffer);
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', largeFilePath);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('demasiado grande'));
+
+      if (fs.existsSync(largeFilePath)) fs.unlinkSync(largeFilePath);
+    });
+
+    await st.test('Multer rejects invalid MIME types', async () => {
+      const invalidFilePath = path.join(__dirname, 'test.txt');
+      fs.writeFileSync(invalidFilePath, 'plain text');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', admin.id.toString())
+        .attach('images', invalidFilePath);
+
+      assert.strictEqual(response.status, 400);
+      assert.ok(response.body.message.includes('Invalid file type'));
+
+      if (fs.existsSync(invalidFilePath)) fs.unlinkSync(invalidFilePath);
     });
   });
 
