@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
+const fs = require('fs');
+const path = require('path');
 const { app, Usuario, Carrito, sequelize } = require('./index');
 
 test('Security Verification', async (t) => {
@@ -95,6 +97,31 @@ test('Security Verification', async (t) => {
 
       // Reactivate for other tests
       await admin.update({ isActive: true });
+    });
+  });
+
+  await t.test('Product Upload Security', async (st) => {
+    await st.test('Should not upload file if user is not admin', async () => {
+      const uploadsDir = path.join(__dirname, 'uploads');
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir);
+      }
+      const beforeFiles = fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+
+      const response = await request(app)
+        .post('/productos')
+        .set('X-User-ID', user1.id.toString())
+        .attach('images', Buffer.from('test image content'), 'test_security.png');
+
+      assert.strictEqual(response.status, 403);
+
+      const afterFiles = fs.readdirSync(uploadsDir).filter(f => f !== '.gitkeep');
+
+      // Cleanup any newly created files (should be zero, but good practice)
+      const newFiles = afterFiles.filter(f => !beforeFiles.includes(f));
+      newFiles.forEach(f => fs.unlinkSync(path.join(uploadsDir, f)));
+
+      assert.strictEqual(afterFiles.length, beforeFiles.length, `Unauthorized upload created files: ${newFiles.join(', ')}`);
     });
   });
 
